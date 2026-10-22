@@ -1,0 +1,109 @@
+import { app, BrowserWindow, ipcMain, dialog, shell, session } from 'electron'
+import { mkdirSync, readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { Library } from './storage'
+import { Recognizer } from './recognition'
+import type { StudioInfo } from '../shared/studio'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const base = app.isPackaged ? dirname(process.execPath) : join(app.getAppPath(), '.studio')
+const smoke = process.argv.includes('--studio-smoke')
+const root = smoke ? join(base, 'Temp', 'Smoke-' + process.pid) : base
+const folder = (name: string) => {
+  const path = join(root, name)
+  mkdirSync(path, { recursive: true })
+  return path
+}
+// Configure Chromium before the first session, including subprocess temp files.
+const temp = folder('Temp')
+process.env.TEMP = process.env.TMP = process.env.TMPDIR = temp
+app.setPath('temp', temp)
+app.setPath('userData', folder('Runtime'))
+app.setPath('sessionData', folder('Runtime/Session'))
+app.setPath('crashDumps', folder('Logs/Crashes'))
+app.setAppLogsPath(folder('Logs'))
+app.commandLine.appendSwitch('disable-background-networking')
+app.commandLine.appendSwitch('disable-component-update')
+const library = new Library(root)
+const engine = new Recognizer(base, !app.isPackaged)
+const devURL = !app.isPackaged && process.env.ELECTRON_RENDERER_URL
+
+function recognitionSize() {
+  if (!app.isPackaged) return
+  try {
+    const files: { component: string; bytes: number }[] = JSON.parse(
+      readFileSync(join(base, 'components.json'), 'utf8'),
+    ).files
+    return files
+      .filter((f) => f.component === 'recognition')
+      .reduce((total, file) => total + file.bytes, 0)
+  } catch {
+    return undefined
+  }
+}
+
+function info(): StudioInfo {
+  return {
+    root,
+    workspace: library.directory,
+    engine: engine.available,
+    enginePath: engine.directory,
+    engineBytes: recognitionSize(),
+    locale: app.getLocale(),
+    version: app.getVersion(),
+  }
+}
+
+app.whenReady().then(async () => {
+  const win = new BrowserWindow({
+    title: 'OpenPiano Studio',
+    width: 1360,
+    height: 920,
+    minWidth: 900,
+    minHeight: 660,
+    autoHideMenuBar: true,
+    backgroundColor: '#f6f6f9',
+    show: false,
+    webPreferences: {
+      backgroundThrottling: !smoke,
+      preload: join(here, '../preload/index.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  })
+  win.setMenu(null)
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  win.webContents.on('will-navigate', (event) => event.preventDefault())
+  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) =>
+    callback(false),
+  )
+  if (!devURL)
+    session.defaultSession.webRequest.onBeforeRequest(
+      { urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] },
+      (_, cb) => cb({ cancel: true }),
+    )
+  ipcMain.handle('studio:info', info)
+  ipcMain.handle('library:list', () => library.list())
+  ipcMain.handle('library:save', (_, piece) => library.save(piece))
+  ipcMain.handle('library:load', (_, id) => library.load(id))
+  ipcMain.handle('recognize', (_, image) => engine.recognize(image))
+  ipcMain.handle('recognize:cancel', () => engine.cancel())
+  ipcMain.handle('open-folder', async (_, which) => {
+    const error = await shell.openPath(
+      which === 'workspace' ? library.directory : which === 'engine' ? engine.directory : root,
+    )
+    if (error) throw new Error('Folder unavailable')
+  })
+  ipcMain.handle('choose-workspace', async () => {
+    const result = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] })
+    if (!result.canceled && result.filePaths[0]) await library.use(result.filePaths[0])
+    return info()
+  })
+  win.once('ready-to-show', () => (smoke ? win.showInactive() : win.show()))
+  win.on('closed', () => engine.cancel())
+  if (devURL) await win.loadURL(devURL)
+  else await win.loadFile(join(here, '../renderer/index.html'))
+})
+app.on('window-all-closed', () => app.quit())

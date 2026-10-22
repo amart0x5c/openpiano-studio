@@ -1,0 +1,142 @@
+import { attacks, passages, type Note, type Score, type Span } from './score'
+
+let audio: AudioContext
+let master: GainNode
+const samples = new Map<number, AudioBuffer>()
+let volume = 0.7
+
+function context() {
+  if (!audio) {
+    audio = new AudioContext()
+    master = audio.createGain()
+    master.gain.value = volume
+    const limiter = audio.createDynamicsCompressor()
+    master.connect(limiter).connect(audio.destination)
+  }
+  if (audio.state === 'suspended') void audio.resume()
+  return audio
+}
+export function setVolume(value: number) {
+  volume = value
+  if (master) master.gain.setTargetAtTime(value, audio.currentTime, 0.02)
+}
+
+// Synthesize one reusable piano-like sample per key. Higher partials decay
+// faster than the fundamental and drift slightly sharp with string stiffness.
+function sample(midi: number) {
+  const cached = samples.get(midi)
+  if (cached) return cached
+  const hz = 440 * 2 ** ((midi - 69) / 12)
+  const rate = 24000,
+    seconds = 5
+  const buf = audio.createBuffer(1, rate * seconds, rate)
+  const data = buf.getChannelData(0)
+  const levels = [0.54, 0.31, 0.19, 0.076, 0.047, 0.025, 0.012]
+  for (let p = 1; p <= levels.length; p++) {
+    const freq = hz * p * Math.sqrt(1 + 0.00016 * p * p)
+    if (freq > rate * 0.48) break
+    const omega = (2 * Math.PI * freq) / rate
+    const fall = Math.exp(-(0.67 + 0.35 * p + hz / 1450) / rate)
+    let amp = levels[p - 1]
+    for (let i = 0; i < data.length; i++) {
+      data[i] += amp * (Math.sin(omega * i) + 0.43 * Math.sin(omega * 1.0016 * i))
+      amp *= fall
+    }
+  }
+  for (let i = 0; i < data.length; i++) data[i] *= Math.min(1, i / 75)
+  samples.set(midi, buf)
+  return buf
+}
+function play(midi: number, at: number, length: number, gain: number, destination: AudioNode) {
+  const src = audio.createBufferSource(),
+    env = audio.createGain()
+  src.buffer = sample(midi)
+  env.gain.setValueAtTime(gain, at)
+  env.gain.setTargetAtTime(0, at + Math.max(0.06, length - 0.04), 0.055)
+  src.connect(env).connect(destination)
+  src.start(at)
+  src.stop(at + length + 0.32)
+}
+export function preview(midis: number[]) {
+  const now = context().currentTime
+  for (const m of midis) play(m, now, 0.65, 0.32, master)
+}
+
+type Options = {
+  score: Score
+  notes: Note[]
+  bpm: number
+  start: number
+  range: Span | null
+  loop: boolean
+  click: boolean
+}
+export function perform(options: Options, frame: (beat: number) => void, end: () => void) {
+  const ctx = context()
+  const bus = ctx.createGain()
+  bus.connect(master)
+  const { score, bpm, notes, range, loop, click } = options
+  const sec = 60 / bpm
+  const full = range || { start: 0, end: score.duration }
+  let path = passages(score, options.start, range)
+  let index = 0,
+    origin = ctx.currentTime + 0.06
+  let events = attacks(notes, path[0]),
+    next = 0,
+    beat = Math.ceil(path[0].start)
+  let timer: number
+  function stop() {
+    window.clearInterval(timer)
+    bus.gain.setTargetAtTime(0, ctx.currentTime, 0.008)
+    setTimeout(() => bus.disconnect(), 100)
+  }
+  function tick() {
+    let part = path[index]
+    const now = ctx.currentTime
+    if (now >= origin + (part.end - part.start) * sec) {
+      origin += (part.end - part.start) * sec
+      index++
+      if (index === path.length) {
+        if (!loop) {
+          stop()
+          end()
+          return
+        }
+        path = passages(score, full.start, range)
+        index = 0
+      }
+      part = path[index]
+      events = attacks(notes, part)
+      next = 0
+      beat = Math.ceil(part.start)
+    }
+    const position = part.start + (now - origin) / sec
+    const horizon = position + 0.16 / sec
+    while (next < events.length && events[next].at < horizon) {
+      const e = events[next++]
+      play(
+        e.note.midi,
+        origin + (e.at - part.start) * sec,
+        e.length * sec,
+        e.note.staff === 1 ? 0.3 : 0.24,
+        bus,
+      )
+    }
+    while (click && beat < horizon && beat < part.end) {
+      const at = origin + (beat - part.start) * sec
+      const osc = ctx.createOscillator(),
+        g = ctx.createGain()
+      osc.frequency.value = score.bars.some((b) => Math.abs(b.start - beat) < 0.001) ? 1400 : 980
+      g.gain.setValueAtTime(0.13, at)
+      g.gain.exponentialRampToValueAtTime(0.0001, at + 0.045)
+      osc.connect(g).connect(bus)
+      osc.start(at)
+      osc.stop(at + 0.05)
+      beat++
+    }
+    frame(Math.max(position, part.start))
+  }
+  timer = window.setInterval(tick, 24)
+  tick()
+  return stop
+}

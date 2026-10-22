@@ -1,0 +1,10 @@
+# Private scores and derived test materials stay local.
+/local-tests/
+__pycache__/
+/.venv/
+/node_modules/
+/.studio/
+/out/
+/release/
+/test-results/
+*.tsbuildinfo

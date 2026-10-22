@@ -1,0 +1,245 @@
+.deck {
+  flex: none;
+  padding: 0 17px;
+  position: relative;
+}
+.transport,
+.scrubber,
+.tempo {
+  display: flex;
+  align-items: center;
+}
+.transport {
+  gap: 8px;
+  height: 74px;
+  padding: 0 3px;
+  color: #454c68;
+  font-size: 13px;
+  font-weight: 670;
+  user-select: none;
+}
+.transport button svg {
+  width: 19px;
+  height: 19px;
+}
+.play {
+  border-radius: 50%;
+  height: 46px;
+  width: 46px;
+  flex: none;
+  background: var(--purple);
+  color: white;
+  box-shadow: 0 4px 10px #6756ed36;
+}
+.play:hover {
+  color: white;
+}
+.play .lucide-play {
+  margin-left: 3px;
+}
+.scrubber {
+  margin: 0 1.3vw;
+  flex: 1;
+  gap: 14px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.scrubber > span {
+  min-width: 28px;
+}
+.scrubber > span:last-child,
+.bar-counter {
+  color: var(--muted);
+}
+.bar-counter strong {
+  color: var(--ink);
+}
+.track {
+  position: relative;
+  display: flex;
+  flex: 1;
+}
+.track b {
+  position: absolute;
+  background: #cfc9ff96;
+  height: 18px;
+  top: 50%;
+  transform: translateY(-50%);
+  border-radius: 4px;
+  pointer-events: none;
+}
+input[type='range'] {
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+  display: block;
+  margin: 0;
+  width: 100%;
+  position: relative;
+  min-width: 45px;
+  height: 23px;
+}
+input[type='range']::-webkit-slider-runnable-track {
+  background: linear-gradient(to right, var(--purple) var(--fill), #e0e3ee var(--fill));
+  height: 5px;
+  border-radius: 5px;
+}
+input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  margin-top: -4px;
+  border-radius: 100%;
+  background: var(--purple);
+  box-shadow:
+    0 0 0 2px white,
+    0 2px 5px #25157e42;
+}
+.tempo {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin-right: 6px;
+}
+.tempo button {
+  padding: 0 7px;
+  min-width: 28px;
+  font-size: 14px;
+  gap: 5px;
+  color: var(--ink);
+}
+.tempo button svg {
+  width: 15px;
+}
+.tempo small {
+  font-size: 10px;
+  color: var(--muted);
+}
+.volume {
+  position: relative;
+}
+.volume-pop {
+  position: absolute;
+  bottom: 48px;
+  right: -15px;
+  background: white;
+  width: 179px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 13px 18px;
+  box-shadow: 0 5px 23px #211c5b21;
+  z-index: 3;
+}
+.key-bed {
+  padding: 6px 5px 5px;
+  background: #26283a;
+  box-shadow: 0 3px 5px #1f244132;
+  border-radius: 11px;
+  margin-bottom: 16px;
+  user-select: none;
+}
+.keys {
+  height: clamp(85px, min(14.75vh, 10.8vw), 186px);
+  position: relative;
+  touch-action: none;
+}
+.key {
+  position: absolute;
+  top: 0;
+  min-height: 0;
+  min-width: 0;
+  padding: 0;
+  display: block;
+  transition: background 0.07s;
+}
+.key.white,
+.key.white:hover {
+  height: 100%;
+  background: linear-gradient(#d9dce7, #f7f8fb 12%, white 54%, #f6f6fa);
+  border: 1px solid #898da0;
+  border-top: none;
+  border-bottom: 4px solid #bfc2d2;
+  box-shadow:
+    inset 0 -1px 0 white,
+    inset 0 7px 3px #2527360d;
+  border-radius: 1px 1px 5px 5px;
+}
+.key.black,
+.key.black:hover {
+  height: 62%;
+  z-index: 1;
+  background: linear-gradient(90deg, #11131c, #303241 12%, #202331 50%, #292c3a 88%, #0c0e16);
+  border: 1px solid #10121c;
+  border-top: 0;
+  box-shadow:
+    inset 0 -5px 0 #0d0f18,
+    inset 0 -7px 1px #424554,
+    1px 5px 4px #16173250;
+  border-radius: 0 0 4px 4px;
+}
+.key:hover {
+  filter: brightness(0.94);
+}
+.key.pressed {
+  --accent: var(--purple);
+}
+.key.active,
+.key.pressed,
+.key.active:hover,
+.key.pressed:hover {
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--accent), white 45%), var(--accent));
+  border-color: color-mix(in srgb, var(--accent), black 22%);
+  box-shadow: inset 0 1px 6px #29204038;
+}
+.key span,
+.key i {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 7%;
+  font-weight: 710;
+  font-size: clamp(10px, 0.93vw, 15px);
+  color: #8f95ab;
+}
+.key sub {
+  font-size: 0.75em;
+}
+.key i {
+  width: 6px;
+  height: 6px;
+  bottom: 26%;
+  background: white;
+  border-radius: 100%;
+}
+.key.active span,
+.key.pressed span {
+  color: white;
+}
+@media (max-width: 1060px) {
+  .transport {
+    gap: 4px;
+  }
+  .scrubber {
+    gap: 8px;
+  }
+  .transport > i {
+    margin: 0 3px;
+  }
+  .deck {
+    padding: 0 12px;
+  }
+  .bar-counter {
+    display: none;
+  }
+}
+@media (max-height: 780px) {
+  .transport {
+    height: 60px;
+  }
+  .key-bed {
+    margin-bottom: 11px;
+  }
+  .play {
+    width: 41px;
+    height: 41px;
+  }
+}
