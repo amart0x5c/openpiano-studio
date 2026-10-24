@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, existsSync } from 'node:fs'
 import { readFile, writeFile, readdir, mkdir, rename } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { isAbsolute, join, resolve } from 'node:path'
-import type { Entry, Piece } from '../shared/studio'
+import type { Entry, Piece, Journal, Exercise } from '../shared/studio'
 
 export class Library {
   readonly pointer: string
@@ -26,6 +26,85 @@ export class Library {
     await writeFile(tmp, JSON.stringify({ path }), 'utf8')
     await rename(tmp, this.pointer)
     this.directory = folder
+  }
+
+  private writes: Promise<void> = Promise.resolve()
+
+  private async readJournal(path: string): Promise<Journal> {
+    try {
+      const data = JSON.parse(await readFile(path, 'utf8'))
+      if (!Array.isArray(data.exercises) || !data.playback || typeof data.playback !== 'object')
+        throw Error('Unreadable progress')
+      return data
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { exercises: [], playback: {} }
+      throw error
+    }
+  }
+
+  async journal() {
+    const path = join(this.directory, 'Progress', 'practice.json')
+    await this.writes
+    return this.readJournal(path)
+  }
+
+  // Serialize playback checkpoints and exercise edits. Bind each write to the
+  // workspace in use when it was requested, even if the user switches folders.
+  private update(mutate: (j: Journal) => void) {
+    const dir = join(this.directory, 'Progress')
+    const task = this.writes.then(async () => {
+      const path = join(dir, 'practice.json')
+      const data = await this.readJournal(path)
+      mutate(data)
+      await mkdir(dir, { recursive: true })
+      await writeFile(path + '.new', JSON.stringify(data), 'utf8')
+      await rename(path + '.new', path)
+      return data
+    })
+    this.writes = task.then(
+      () => {},
+      () => {},
+    )
+    return task
+  }
+
+  async record(id: string, seconds: number, bar: number) {
+    if (
+      (!isId(id) && id !== 'demo') ||
+      !Number.isFinite(seconds) ||
+      seconds <= 0 ||
+      !Number.isInteger(bar) ||
+      bar < 1
+    )
+      throw Error('Invalid activity')
+    await this.update((data) => {
+      data.playback[id] = { seconds: (data.playback[id]?.seconds ?? 0) + seconds, bar, date: Date.now() }
+    })
+  }
+
+  exercise(item: Exercise, remove: boolean) {
+    const { pieceId, first, last, tempo, staff } = item
+    if (
+      (!isId(pieceId) && pieceId !== 'demo') ||
+      ![first, last, tempo].every(Number.isInteger) ||
+      first < 1 ||
+      last < first ||
+      tempo < 25 ||
+      tempo > 240 ||
+      ![0, 1, 2].includes(staff)
+    )
+      throw Error('Invalid exercise')
+    return this.update((data) => {
+      data.exercises = data.exercises.filter(
+        (x) =>
+          x.pieceId !== pieceId ||
+          x.first !== first ||
+          x.last !== last ||
+          x.staff !== staff ||
+          x.tempo !== tempo,
+      )
+      if (!remove) data.exercises.unshift({ pieceId, first, last, tempo, staff })
+    })
   }
 
   async list(): Promise<Entry[]> {

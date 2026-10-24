@@ -1,0 +1,220 @@
+import { useState, type ReactNode } from 'react'
+import {
+  SlidersHorizontal,
+  Volume2,
+  FolderOpen,
+  Boxes,
+  ScrollText,
+  Play,
+  AudioLines,
+  ScanLine,
+  Check,
+} from 'lucide-react'
+import type { StudioInfo } from '../../../shared/studio'
+import { languages, type Names, type Strings } from '../i18n'
+import { preview } from '../music/sound'
+
+export type Preferences = {
+  names: Names
+  labels: boolean
+  keys: boolean
+  metronome: boolean
+  volume: number
+  compact: boolean
+}
+export function loadPreferences(): Preferences {
+  const name = localStorage.names
+  const vol = Number(localStorage.volume)
+  return {
+    names: name === 'uk' || name === 'en' ? name : 'auto',
+    labels: localStorage.labels !== 'false',
+    keys: localStorage.keys !== 'false',
+    metronome: localStorage.metronome === 'true',
+    volume: Number.isFinite(vol) && vol >= 0 && vol <= 1 ? vol : 0.7,
+    compact: localStorage.compact === 'true',
+  }
+}
+export type Configure = (changes: Partial<Preferences>) => void
+type Props = {
+  info: StudioInfo
+  t: Strings
+  language: ReactNode
+  prefs: Preferences
+  configure: Configure
+  changeWorkspace: () => void
+  onError: () => void
+}
+const sections = [
+  ['general', SlidersHorizontal],
+  ['sound', Volume2],
+  ['folders', FolderOpen],
+  ['components', Boxes],
+  ['credits', ScrollText],
+] as const
+
+export function Settings({ info, t, language, prefs, configure, changeWorkspace, onError }: Props) {
+  const [section, pick] = useState<(typeof sections)[number][0]>('general')
+  function folder(which: 'root' | 'workspace' | 'engine', title: string, path: string) {
+    return (
+      <div className="folder">
+        <div>
+          <strong>{title}</strong>
+          <span>{path}</span>
+        </div>
+        <button title={t.browse} onClick={() => window.studio.openFolder(which).catch(onError)}>
+          <FolderOpen />
+        </button>
+      </div>
+    )
+  }
+  function toggle(key: 'keys' | 'labels' | 'metronome', name: string) {
+    return (
+      <label className="setting">
+        {name}
+        <input
+          type="checkbox"
+          role="switch"
+          checked={prefs[key]}
+          onChange={(e) => configure({ [key]: e.target.checked })}
+        />
+      </label>
+    )
+  }
+  return (
+    <main className="page-content settings">
+      <h1>{t.settings}</h1>
+      <p>{t.generalHint}</p>
+      <div className="settings-grid">
+        <div className="categories">
+          {sections.map(([key, Icon]) => (
+            <button
+              key={key}
+              data-section={key}
+              aria-pressed={section === key}
+              onClick={() => pick(key)}
+            >
+              <Icon />
+              {t[key]}
+            </button>
+          ))}
+        </div>
+        <section className="card">
+          <h2>{t[section]}</h2>
+          {section === 'general' && (
+            <>
+              {language}
+              <label className="setting">
+                {t.names}
+                <select
+                  id="notation"
+                  value={prefs.names}
+                  onChange={(e) => configure({ names: e.target.value as Names })}
+                >
+                  <option value="auto">
+                    {t.auto} · {t.noteList.slice(0, 3).join(' ')}
+                  </option>
+                  <option value="en">{t.letters} · C D E</option>
+                  <option value="uk">
+                    {t.syllables} · {languages.uk.noteList.slice(0, 3).join(' ')}
+                  </option>
+                </select>
+              </label>
+              <hr />
+              {toggle('labels', t.appearance)}
+              {toggle('keys', t.displayKeys)}
+            </>
+          )}
+          {section === 'sound' && (
+            <>
+              <div className="setting">
+                <div>
+                  <strong>{t.pianoSound}</strong>
+                  <p>{t.synth}</p>
+                </div>
+                <button className="chip" onClick={() => preview([48, 55, 60, 64])}>
+                  <Play />
+                  {t.preview}
+                </button>
+              </div>
+              <hr />
+              <label className="setting">
+                {t.volume}
+                <div className="slider">
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    value={Math.round(prefs.volume * 100)}
+                    style={{ '--fill': prefs.volume * 100 + '%' } as React.CSSProperties}
+                    onChange={(e) => configure({ volume: +e.target.value / 100 })}
+                  />
+                  <b>{Math.round(prefs.volume * 100)}%</b>
+                </div>
+              </label>
+              {toggle('metronome', t.click)}
+            </>
+          )}
+          {section === 'folders' && (
+            <>
+              {folder('workspace', t.work, info.workspace)}
+              <p>{t.folderInfo}</p>
+              <button className="chip" onClick={changeWorkspace}>
+                {t.choose}
+              </button>
+              <hr />
+              {folder('root', t.root, info.root)}
+            </>
+          )}
+          {section === 'components' && (
+            <>
+              <div className="component">
+                <ScanLine />
+                <div>
+                  <strong>{t.local}</strong>
+                  <p>{info.engine ? t.packHint : t.missing}</p>
+                </div>
+              </div>
+              {info.engine &&
+                folder(
+                  'engine',
+                  'homr 1.0.0 · CPU' +
+                    (info.engineBytes
+                      ? ' · ' + Math.round(info.engineBytes / 1048576) + ' ' + t.sizeUnit
+                      : ''),
+                  info.enginePath,
+                )}
+              <hr />
+              <div className="component">
+                <AudioLines />
+                <strong>{t.pianoSound}</strong>
+                <span>
+                  <Check />
+                  {t.bundled}
+                </span>
+              </div>
+            </>
+          )}
+          {section === 'credits' && (
+            <div className="notices">
+              <strong>OpenPiano Studio · {info.version}</strong>
+              <p>{t.licenseNote}</p>
+              <hr />
+              <p>Uses homr (https://github.com/liebharc/homr), licensed under AGPL-3.0</p>
+              <p>
+                homr model weights by the homr contributors · CC BY-SA 4.0
+                <br />
+                https://creativecommons.org/licenses/by-sa/4.0/
+              </p>
+              <p>RapidOCR · PaddleOCR · Apache-2.0</p>
+              <p>Verovio · LGPL-3.0-only</p>
+              <p>Electron · React · fflate · ONNX Runtime · MIT</p>
+              <p>PDF.js · DOMPurify · Apache-2.0</p>
+              <p>Lucide · ISC</p>
+              <p>Manrope · Source Serif 4 · OFL-1.1</p>
+            </div>
+          )}
+        </section>
+      </div>
+    </main>
+  )
+}

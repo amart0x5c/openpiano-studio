@@ -4,7 +4,9 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 
-const packaged = process.argv.includes('--portable')
+const stage = process.argv.includes('--stage')
+const packaged = stage || process.argv.includes('--portable')
+const base = stage ? '.studio/stage/OpenPianoStudio' : 'release/OpenPianoStudio'
 let server
 if (process.argv.includes('--dev')) {
   const { resolveConfig } = await import('electron-vite')
@@ -16,7 +18,7 @@ if (process.argv.includes('--dev')) {
 }
 const app = await electron.launch({
   executablePath: resolve(
-    packaged ? 'release/OpenPianoStudio/OpenPianoStudio.exe' : 'node_modules/electron/dist/electron.exe',
+    packaged ? base + '/OpenPianoStudio.exe' : 'node_modules/electron/dist/electron.exe',
   ),
   args: [...(packaged ? [] : ['.']), '--studio-smoke'],
   timeout: 20000,
@@ -56,6 +58,47 @@ try {
     'none',
   )
   await capture('practice')
+  const nav = (id) => click('[data-nav=' + id + ']')
+  const mode = (id) => click('[data-mode=' + id + ']')
+  const at = async () => Number(await find('.track input').inputValue())
+  const activeKeys = () =>
+    find('.key.active').evaluateAll((keys) => keys.map((el) => Number(el.dataset.midi)))
+  await click('.play')
+  await w.waitForFunction(() => +document.querySelector('.track input').value >= 1.08)
+  await click('.play')
+  assert.equal(await at(), 1)
+  assert.deepEqual(await activeKeys(), [48, 62])
+  assert.equal(await find('.hit.sounding').count(), 2)
+  await w.keyboard.press('ArrowRight')
+  assert.equal(await at(), 2)
+  await click('.previous-event')
+  assert.equal(await at(), 1)
+  const track = await find('.track input').boundingBox()
+  await w.mouse.click(track.x + track.width * 0.336, track.y + track.height / 2)
+  assert.equal(await at(), 16)
+  assert.equal((await activeKeys()).length, 4)
+  await capture('paused-chord')
+  await click('.segmented button:last-child')
+  await w.waitForFunction(() => document.querySelectorAll('.hit.sounding').length === 8)
+  await click('.segmented button:first-child')
+  await find('.track input').press('End')
+  assert.ok((await at()) < 48 && (await at()) >= 44)
+  assert.ok((await activeKeys()).length)
+  await click('.segmented button:last-child')
+  await w.waitForFunction(() =>
+    [...document.querySelectorAll('.paper-scroll')].every((panel) => {
+      const hit = panel.querySelector('.hit.sounding')?.getBoundingClientRect()
+      const box = panel.getBoundingClientRect()
+      return hit && hit.top >= box.top && hit.bottom <= box.bottom
+    }),
+  )
+  await click('.segmented button:first-child')
+  await click('.restart')
+  assert.equal(await at(), 0)
+  assert.deepEqual(await activeKeys(), [48, 60])
+  await click('nav .collapse')
+  assert.ok(await find('.app.compact').count())
+  await click('nav .collapse')
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(910, 680))
   await w.waitForFunction(() => innerWidth < 940)
   await capture('small')
@@ -79,17 +122,52 @@ try {
   await w.mouse.move(a.x + 145, a.y + 72, { steps: 8 })
   await w.mouse.up()
   assert.ok((await find('.hit.selected').count()) > 1)
-  await click('.transport button:nth-child(3)')
+  await click('.loop')
   await click('.play')
   await w.waitForFunction(
     () => document.querySelector('.track input').value > 0 && !!document.querySelector('.hit.sounding'),
   )
   await capture('play')
   await click('.play')
-  await click('.actions button:last-child')
+  assert.ok(await find('.key.active').count())
+  await click('.practice-selection')
+  await find('#bar-from').selectOption({ label: '5' })
+  await find('#bar-to').selectOption({ label: '7' })
+  await find('#staff-choice').selectOption('1')
+  assert.equal(await at(), 16)
+  assert.equal((await activeKeys()).length, 3)
+  await capture('training')
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(910, 680))
+  await w.waitForFunction(() => innerWidth < 940)
+  await capture('small-train')
+  assert.ok(await find('.training').evaluate((el) => el.scrollWidth <= el.clientWidth))
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1360, 920))
+  await w.waitForFunction(() => innerWidth > 1000)
+  await click('.save-passage')
+  await find('.save-passage:disabled').waitFor()
+  await nav('exercises')
+  await find('.activity-row').first().waitFor()
+  await capture('exercises')
+  await click('.activity-row button')
+  assert.equal(await find('#staff-choice').inputValue(), '1')
+  assert.equal(await find('#bar-to').inputValue(), '7')
+  await find('.hit.sounding').first().waitFor()
+  await mode('perform')
+  assert.ok(await find('.loop').isDisabled())
+  assert.equal(await find('.note-label').count(), 0)
+  await mode('study')
+  await nav('progress')
+  await find('.activity-row').first().waitFor()
+  await capture('progress')
+  await nav('settings')
   await capture('settings')
-  await find('dialog select').last().selectOption('en')
-  await click('dialog footer .primary')
+  await find('#notation').selectOption('en')
+  for (const id of ['sound', 'components', 'folders', 'credits']) {
+    await click('[data-section=' + id + ']')
+    await capture('settings-' + id)
+  }
+  await nav('session')
+  assert.equal(await at(), 16)
   assert.match(await find('.hit').first().getAttribute('title'), /^[A-G]/)
   await click('header .primary')
   const scoreXml = readFileSync('docs/research/reference.musicxml', 'utf8')
@@ -108,7 +186,7 @@ try {
   await click('.symbol[data-kind=barLine]')
   await find('.guide').waitFor()
   await click('.guide button')
-  await click('nav button:last-child')
+  await nav('library')
   await find('.library button:nth-of-type(2)').waitFor()
   await click('.library button:nth-of-type(2)')
   if (process.argv.includes('--scan')) {
@@ -138,6 +216,20 @@ try {
       await find('.paper-scroll:first-child .hit').count(),
     )
     await capture('recognized')
+    await find('.track input').press('End')
+    await w.waitForFunction(() =>
+      [...document.querySelectorAll('.paper-scroll')].every(
+        (panel) => !!panel.querySelector('.page:last-child .hit.sounding'),
+      ),
+    )
+    assert.ok((await activeKeys()).length)
+    await click('header .primary')
+    await find('input[type=file]').setInputFiles(png)
+    await click('dialog footer .primary')
+    await find('.busy').waitFor()
+    await click('dialog .close')
+    await find('dialog').waitFor({ state: 'hidden' })
+    assert.equal((await w.evaluate(() => window.studio.list())).length, 2)
   }
   assert.deepEqual(external, [])
   assert.deepEqual(errors, [])
@@ -149,7 +241,7 @@ try {
   throw e
 } finally {
   const pid = await app.evaluate(() => process.pid)
-  const expected = resolve(packaged ? 'release/OpenPianoStudio' : '.studio', 'Temp', 'Smoke-' + pid)
+  const expected = resolve(packaged ? base : '.studio', 'Temp', 'Smoke-' + pid)
   await app.close()
   await server?.close()
   if (profile?.root === expected) await rm(expected, { recursive: true, force: true, maxRetries: 4 })

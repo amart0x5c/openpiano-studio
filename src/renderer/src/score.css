@@ -195,6 +195,7 @@
   font-weight: normal;
 }
 .hit {
+  transition: none;
   position: absolute;
   min-width: 0;
   min-height: 0;

@@ -4,17 +4,24 @@ import {
   BookOpen,
   CheckCircle2,
   ChevronRight,
-  FolderOpen,
   Music2,
   Piano,
   Plus,
   Settings2,
   X,
+  Bookmark,
+  ChartNoAxesColumn,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react'
+import { Settings, loadPreferences, type Configure } from './ui/Settings'
+import { Activity } from './ui/Activity'
+import type { Exercise, Journal } from '../../shared/studio'
+import { setVolume } from './music/sound'
 import '@fontsource-variable/manrope'
 import '@fontsource-variable/source-serif-4'
 import './style.css'
-import { languages, type Lang, type Names } from './i18n'
+import { languages, type Lang } from './i18n'
 import type { Entry, Piece, StudioInfo } from '../../shared/studio'
 import { parsePiece } from './music/score'
 import { Player } from './ui/Player'
@@ -23,7 +30,7 @@ import xml from '../../../docs/research/reference.musicxml?raw'
 import image from '../../../docs/research/piano.png'
 
 const demoPiece = { title: 'First Light', pages: [{ xml, image }] }
-type DialogKind = 'welcome' | 'settings' | 'import' | null
+type DialogKind = 'welcome' | 'import' | null
 
 function Mark() {
   return (
@@ -38,6 +45,16 @@ function Mark() {
   )
 }
 
+const destinations = [
+  ['library', BookOpen],
+  ['session', Piano],
+  ['exercises', Bookmark],
+  ['progress', ChartNoAxesColumn],
+  ['settings', Settings2],
+] as const
+type Section = (typeof destinations)[number][0]
+export type Mode = 'study' | 'train' | 'perform'
+
 function App({ initial }: { initial: StudioInfo }) {
   const [info, setInfo] = useState(initial)
   const [lang, setLang] = useState<Lang>(() =>
@@ -45,12 +62,18 @@ function App({ initial }: { initial: StudioInfo }) {
       ? 'uk'
       : 'en',
   )
-  const [names, setNames] = useState<Names>(() =>
-    ['en', 'uk'].includes(localStorage.names) ? localStorage.names : 'auto',
-  )
+  const [prefs, setPrefs] = useState(loadPreferences)
+  const configure: Configure = (updates) => {
+    for (const [key, value] of Object.entries(updates)) localStorage.setItem(key, String(value))
+    setPrefs((old) => ({ ...old, ...updates }))
+  }
+  const [section, setSection] = useState<Section>('session')
+  const [mode, setMode] = useState<Mode>('study')
+  const [pieceId, setPieceId] = useState('demo')
+  const [exercise, setExercise] = useState<Exercise>()
+  const [journal, setJournal] = useState<Journal>({ exercises: [], playback: {} })
   const [modal, show] = useState<DialogKind>(localStorage.ready ? null : 'welcome')
   const dialog = useRef<HTMLDialogElement>(null)
-  const [library, showLibrary] = useState(false)
   const [entries, setEntries] = useState<Entry[]>([])
   const [focus, setFocus] = useState(false)
   const [piece, setPiece] = useState<Piece>(demoPiece)
@@ -58,29 +81,46 @@ function App({ initial }: { initial: StudioInfo }) {
   const [files, setFiles] = useState<File[]>([])
   const [error, setError] = useState('')
   const t = languages[lang]
-  const noteLang = names === 'auto' ? lang : names
+  const noteLang = prefs.names === 'auto' ? lang : prefs.names
+  useEffect(() => {
+    setVolume(prefs.volume)
+  }, [prefs.volume])
   useEffect(() => {
     document.documentElement.lang = lang
     localStorage.language = lang
-    localStorage.names = names
-  }, [lang, names])
+  }, [lang])
   useEffect(() => {
     if (modal) dialog.current?.showModal()
     else dialog.current?.close()
   }, [modal])
+
+  function reportError() {
+    setError(t.error)
+  }
+  function go(next: Section) {
+    setSection(next)
+    setFocus(false)
+    setError('')
+  }
   useEffect(() => {
-    if (!library) return
+    if (section === 'session' || section === 'settings') return
     let live = true
     window.studio
       .list()
       .then((items) => {
         if (live) setEntries(items)
       })
-      .catch(() => setError(t.error))
+      .catch(reportError)
+    window.studio
+      .journal()
+      .then((data) => {
+        if (live) setJournal(data)
+      })
+      .catch(reportError)
     return () => {
       live = false
     }
-  }, [library, info.workspace, t])
+  }, [section, info.workspace])
 
   function close() {
     if (modal === 'welcome') localStorage.ready = '1'
@@ -88,12 +128,36 @@ function App({ initial }: { initial: StudioInfo }) {
     setFiles([])
     setError('')
   }
-  function open(next: Piece) {
+  function open(next: Piece, id: string, exercise?: Exercise) {
     setPiece(next)
     setCurrent((i) => i + 1)
-    showLibrary(false)
-    setFocus(false)
+    setPieceId(id)
+    setExercise(exercise)
+    setMode(exercise ? 'train' : 'study')
+    go('session')
     close()
+  }
+  async function reopen(id: string, exercise?: Exercise) {
+    if (id === pieceId && !exercise) {
+      go('session')
+      return
+    }
+    try {
+      const next = id === 'demo' ? demoPiece : await window.studio.load(id)
+      parsePiece(next)
+      open(next, id, exercise)
+    } catch {
+      setError(t.noScore)
+    }
+  }
+  async function saveExercise(item: Exercise, remove = false) {
+    try {
+      setJournal(await window.studio.exercise(item, remove))
+      return true
+    } catch {
+      reportError()
+      return false
+    }
   }
   function startImport(input: File[] = []) {
     setFiles(input)
@@ -105,8 +169,8 @@ function App({ initial }: { initial: StudioInfo }) {
       if (next.workspace !== info.workspace) {
         setInfo(next)
         setEntries([])
-        open(demoPiece)
-        showLibrary(true)
+        open(demoPiece, 'demo')
+        go('library')
       }
     } catch {
       setError(t.error)
@@ -121,20 +185,6 @@ function App({ initial }: { initial: StudioInfo }) {
       </select>
     </label>
   )
-  const folder = (which: 'root' | 'workspace' | 'engine', title: string, path: string) => (
-    <div className="folder">
-      <div>
-        <strong>{title}</strong>
-        <span>{path}</span>
-      </div>
-      <button
-        title={t.browse}
-        onClick={() => window.studio.openFolder(which).catch(() => setError(t.error))}
-      >
-        <FolderOpen />
-      </button>
-    </div>
-  )
   const importButton = (
     <button className="primary" onClick={() => startImport()}>
       <Plus />
@@ -143,7 +193,7 @@ function App({ initial }: { initial: StudioInfo }) {
   )
   return (
     <div
-      className="app"
+      className={'app' + (prefs.compact ? ' compact' : '') + (focus ? ' focused' : '')}
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault()
@@ -151,81 +201,107 @@ function App({ initial }: { initial: StudioInfo }) {
       }}
     >
       {!focus && (
-        <header>
-          <div className="brand">
-            <Mark />
-            <div>
-              OpenPiano<small>Studio</small>
-            </div>
-          </div>
-          <nav>
-            <button aria-pressed={!library} onClick={() => showLibrary(false)}>
-              <Piano />
-              {t.practice}
-            </button>
-            <button aria-pressed={library} onClick={() => showLibrary(true)}>
-              <BookOpen />
-              {t.library}
-            </button>
-          </nav>
-          <div className="actions">
-            {importButton}
-            <button title={t.settings} onClick={() => show('settings')}>
-              <Settings2 />
-            </button>
-          </div>
-        </header>
-      )}
-      <div className="player" hidden={library}>
-        <Player
-          key={current}
-          piece={piece}
-          demo={piece === demoPiece}
-          lang={noteLang}
-          t={t}
-          focus={focus}
-          onFocus={() => setFocus(!focus)}
-          paused={library || !!modal}
-        />
-      </div>
-      {library && (
-        <main className="library">
-          <h1>{t.library}</h1>
-          <button onClick={() => open(demoPiece)}>
-            <Mark />
-            <div>
-              {t.demo}
-              <small>{t.example}</small>
-            </div>
-            <ChevronRight />
-          </button>
-          {entries.map((entry) => (
+        <nav aria-label={t.side}>
+          <Mark />
+          {destinations.map(([id, Icon]) => (
             <button
-              key={entry.id}
-              onClick={async () => {
-                try {
-                  const saved = await window.studio.load(entry.id)
-                  parsePiece(saved)
-                  open(saved)
-                } catch {
-                  setError(t.error)
-                }
-              }}
+              key={id}
+              data-nav={id}
+              aria-pressed={section === id}
+              title={t[id]}
+              onClick={() => go(id)}
             >
-              <Music2 />
-              <div>
-                {entry.title}
-                <small>
-                  {new Date(entry.date).toLocaleDateString(lang)} · {entry.pageCount} {t.pages}
-                </small>
-              </div>
-              <ChevronRight />
+              <Icon />
+              <span>{t[id]}</span>
             </button>
           ))}
-          {!entries.length && <p>{t.empty}</p>}
-          {error && !modal && <p className="warn">{error}</p>}
-        </main>
+          <button
+            className="collapse"
+            title={prefs.compact ? t.expand : t.collapse}
+            onClick={() => configure({ compact: !prefs.compact })}
+          >
+            {prefs.compact ? <PanelLeftOpen /> : <PanelLeftClose />}
+          </button>
+        </nav>
       )}
+      <div className="content">
+        {!focus && (
+          <header>
+            <div className="brand">
+              <div>
+                OpenPiano<small>Studio</small>
+              </div>
+            </div>
+            {section === 'session' && (
+              <div className="modes" aria-label={t.modes}>
+                {(['study', 'train', 'perform'] as const).map((id) => (
+                  <button key={id} data-mode={id} aria-pressed={mode === id} onClick={() => setMode(id)}>
+                    {t[id]}
+                  </button>
+                ))}
+              </div>
+            )}
+            {importButton}
+          </header>
+        )}
+        {error && !modal && (
+          <div className="warn" role="alert">
+            {error}
+            <button title={t.close} onClick={() => setError('')}>
+              <X />
+            </button>
+          </div>
+        )}
+        <div className="player" hidden={section !== 'session'}>
+          <Player
+            key={current}
+            {...{ piece, pieceId, t, prefs, configure, focus, mode, setMode, exercise, saveExercise }}
+            demo={piece === demoPiece}
+            lang={noteLang}
+            onFocus={() => setFocus(!focus)}
+            paused={section !== 'session' || !!modal}
+            onError={reportError}
+          />
+        </div>
+        {section === 'library' && (
+          <main className="library page-content">
+            <h1>{t.library}</h1>
+            {[{ id: 'demo', title: t.demo, date: 0, pageCount: 1 }, ...entries].map((e) => (
+              <button key={e.id} onClick={() => reopen(e.id)}>
+                {e.id === 'demo' ? <Mark /> : <Music2 />}
+                <div>
+                  {e.title}
+                  <small>
+                    {e.id === 'demo'
+                      ? t.example
+                      : new Date(e.date).toLocaleDateString(lang) + ' · ' + e.pageCount + ' ' + t.pages}
+                  </small>
+                </div>
+                {pieceId === e.id && <span className="tag">{t.resume}</span>}
+                <ChevronRight />
+              </button>
+            ))}
+            {!entries.length && <p>{t.empty}</p>}
+          </main>
+        )}
+        {(section === 'exercises' || section === 'progress') && (
+          <Activity
+            {...{ entries, journal, lang, section, t }}
+            open={reopen}
+            remove={(item) => saveExercise(item, true)}
+            resume={() => {
+              go('session')
+              if (section === 'exercises') setMode('train')
+            }}
+          />
+        )}
+        {section === 'settings' && (
+          <Settings
+            {...{ info, t, language, prefs, configure, changeWorkspace }}
+            onError={reportError}
+          />
+        )}
+      </div>
       <dialog
         ref={dialog}
         className={modal || ''}
@@ -267,51 +343,6 @@ function App({ initial }: { initial: StudioInfo }) {
               {t.start}
               <ChevronRight />
             </button>
-          </>
-        )}
-        {modal === 'settings' && (
-          <>
-            <h2 id="dialog-heading">{t.settings}</h2>
-            {language}
-            <label className="setting">
-              {t.names}
-              <select value={names} onChange={(e) => setNames(e.target.value as Names)}>
-                <option value="auto">
-                  {t.auto} · {t.noteList.slice(0, 3).join(' ')}
-                </option>
-                <option value="en">{t.letters} · C D E</option>
-                <option value="uk">
-                  {t.syllables} · {languages.uk.noteList.slice(0, 3).join(' ')}
-                </option>
-              </select>
-            </label>
-            <hr />
-            {folder('workspace', t.data, info.workspace)}
-            <p>{t.folderInfo}</p>
-            <button className="chip" onClick={changeWorkspace}>
-              {t.choose}
-            </button>
-            <hr />
-            {info.engine ? (
-              folder(
-                'engine',
-                t.local +
-                  ' · homr 1.0.0 · CPU' +
-                  (info.engineBytes
-                    ? ' · ' + Math.round(info.engineBytes / 1048576) + ' ' + t.sizeUnit
-                    : ''),
-                info.enginePath,
-              )
-            ) : (
-              <p>{t.missing}</p>
-            )}
-            {folder('root', t.root + ' · v' + info.version, info.root)}
-            {error && <p className="warn">{error}</p>}
-            <footer>
-              <button className="primary" onClick={close}>
-                {t.done}
-              </button>
-            </footer>
           </>
         )}
       </dialog>

@@ -190,6 +190,22 @@ const Surface = memo(function Surface({ notes, markup, image, names, lang, t }: 
 })
 
 type Drag = { x: number; y: number; toX: number; toY: number; extend: boolean; id?: string }
+function revealNotes(el: HTMLElement, nodes: Map<string, HTMLElement>, notes: Note[]) {
+  const targets = notes.map((n) => nodes.get(n.id)).filter((n): n is HTMLElement => !!n)
+  if (!targets.length) return
+  const box = el.getBoundingClientRect()
+  const rects = targets.map((t) => t.getBoundingClientRect())
+  const left = Math.min(...rects.map((r) => r.left)),
+    right = Math.max(...rects.map((r) => r.right))
+  const top = Math.min(...rects.map((r) => r.top)),
+    bottom = Math.max(...rects.map((r) => r.bottom))
+  // When two systems overlap in time, follow the newly struck note.
+  const y = bottom - top > box.height - 50 ? rects[0].top : (top + bottom) / 2
+  const x = right - left > box.width - 30 ? rects[0].left : (left + right) / 2
+  if (top < box.top + 18 || bottom > box.bottom - 24) el.scrollTop += y - box.top - box.height * 0.46
+  if (left < box.left + 10 || right > box.right - 10) el.scrollLeft += x - box.left - box.width * 0.4
+}
+
 function Panel({
   p,
   original,
@@ -210,17 +226,27 @@ function Panel({
   state.current = { selected, active }
   useLayoutEffect(() => {
     const el = container.current!
+    const reveal = () => {
+      const { active, selected } = state.current
+      revealNotes(el, nodes.current, active.length ? active : selected.slice(0, 1))
+    }
     const update = () => {
       const map = new Map<string, HTMLElement>()
       el.querySelectorAll<HTMLElement>('.hit').forEach((h) => map.set(h.dataset.id!, h))
       nodes.current = map
       for (const n of state.current.selected) map.get(n.id)?.classList.add('selected')
       for (const n of state.current.active) map.get(n.id)?.classList.add('sounding')
+      reveal()
     }
     update()
     const observer = new MutationObserver(update)
     observer.observe(el, { childList: true, subtree: true })
-    return () => observer.disconnect()
+    const resize = new ResizeObserver(reveal)
+    resize.observe(el)
+    return () => {
+      observer.disconnect()
+      resize.disconnect()
+    }
   }, [])
   useLayoutEffect(() => {
     const el = container.current!
@@ -228,24 +254,8 @@ function Panel({
       h.classList.remove('selected', 'sounding')
     for (const n of selected) nodes.current.get(n.id)?.classList.add('selected')
     for (const n of active) nodes.current.get(n.id)?.classList.add('sounding')
-    const current = nodes.current.get((active[0] || selected[0])?.id)
-    if (current && !drag) {
-      const r = current.getBoundingClientRect(),
-        box = el.getBoundingClientRect()
-      if (
-        r.top < box.top + 12 ||
-        r.bottom > box.bottom - 14 ||
-        r.left < box.left ||
-        r.right > box.right
-      ) {
-        el.scrollTo({
-          top: el.scrollTop + r.top - box.top - box.height * 0.36,
-          left: el.scrollLeft + r.left - box.left - box.width * 0.4,
-          behavior: 'instant',
-        })
-      }
-    }
-  }, [active, selected, drawings])
+    if (!drag) revealNotes(el, nodes.current, active.length ? active : selected.slice(0, 1))
+  }, [active, selected, drawings, zoom])
   function start(e: PointerEvent<HTMLDivElement>) {
     if ((e.target as HTMLElement).closest('.symbol')) return
     if (

@@ -85,6 +85,9 @@ app.whenReady().then(async () => {
       (_, cb) => cb({ cancel: true }),
     )
   ipcMain.handle('studio:info', info)
+  ipcMain.handle('library:journal', () => library.journal())
+  ipcMain.handle('library:exercise', (_, item, remove) => library.exercise(item, remove))
+  ipcMain.handle('library:record', (_, id, seconds, bar) => library.record(id, seconds, bar))
   ipcMain.handle('library:list', () => library.list())
   ipcMain.handle('library:save', (_, piece) => library.save(piece))
   ipcMain.handle('library:load', (_, id) => library.load(id))
@@ -102,8 +105,10 @@ app.whenReady().then(async () => {
     return info()
   })
   win.once('ready-to-show', () => (smoke ? win.showInactive() : win.show()))
-  win.on('closed', () => engine.cancel())
+  win.webContents.on('render-process-gone', () => void engine.cancel())
   if (devURL) await win.loadURL(devURL)
   else await win.loadFile(join(here, '../renderer/index.html'))
 })
-app.on('window-all-closed', () => app.quit())
+app.on('window-all-closed', () => {
+  void engine.cancel().finally(() => app.quit())
+})

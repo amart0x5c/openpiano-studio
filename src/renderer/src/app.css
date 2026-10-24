@@ -30,7 +30,7 @@ body {
 .app {
   height: 100dvh;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
 }
 svg.lucide {
   width: 18px;
@@ -108,7 +108,6 @@ select:focus-visible {
 }
 header,
 .tools,
-.actions,
 nav,
 .brand,
 .setting,
@@ -149,50 +148,6 @@ header {
   font-weight: 800;
   color: var(--muted);
   font-size: 9px;
-}
-.actions {
-  gap: 14px;
-}
-.actions > button:last-child {
-  background: #f5f6fa;
-  width: 39px;
-  height: 39px;
-}
-.actions > button:last-child:hover {
-  background: #edeafa;
-}
-.actions svg.lucide {
-  width: 20px;
-  height: 20px;
-}
-nav {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  gap: 7px;
-  height: 100%;
-}
-nav button {
-  height: 100%;
-  border-radius: 0;
-  padding: 0 15px;
-  color: var(--muted);
-  position: relative;
-}
-nav button[aria-pressed='true'],
-nav button:hover {
-  background: transparent;
-  color: var(--purple);
-}
-nav button[aria-pressed='true']:after {
-  content: '';
-  position: absolute;
-  left: 4px;
-  right: 4px;
-  bottom: 0;
-  height: 3px;
-  background: var(--purple);
-  border-radius: 4px 4px 0 0;
 }
 h1,
 h2 {

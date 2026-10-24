@@ -1,12 +1,22 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, readdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 
 if (process.platform !== 'win32' || process.arch !== 'x64')
   throw Error('This preview targets Windows x64.')
-const root = 'release/OpenPianoStudio'
+const root = process.argv.includes('--stage')
+  ? '.studio/stage/OpenPianoStudio'
+  : 'release/OpenPianoStudio'
 const engine = '.studio/Components/Recognize'
 if (!existsSync(join(engine, 'Recognize.exe'))) throw Error('Run engine/build.ps1 before packaging.')
+execFileSync(process.execPath, ['scripts/check-licenses.mjs', '--engine'], { stdio: 'inherit' })
+const notices = JSON.parse(
+  execFileSync('.venv/Scripts/python.exe', ['-B', 'engine/check_components.py'], {
+    encoding: 'utf8',
+    windowsHide: true,
+  }),
+)
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'))
 const files = []
 const previous = join(root, 'components.json')
@@ -58,6 +68,20 @@ add(
   ),
 )
 include('recognition', engine, 'Components/Recognize/')
+for (const name of notices) {
+  add('notices', 'Licenses/engine/' + name, join('.studio/notices', name))
+}
+for (const name of ['preview.json', 'LGPL-3.0.txt', 'GPL-3.0.txt']) {
+  add('notices', 'Licenses/' + name, 'licenses/' + name)
+}
+for (const name of [...Object.keys(pkg.dependencies), 'scheduler']) {
+  const folder = join('node_modules', name)
+  for (const file of readdirSync(folder)) {
+    if (/^(license|notice|copying)([.-].*)?$/i.test(file)) {
+      add('notices', 'Licenses/' + name + '/' + file, join(folder, file))
+    }
+  }
+}
 const manifest = { version: pkg.version, platform: 'win32-x64', files }
 writeFileSync(previous, JSON.stringify(manifest, null, 2))
 console.log(

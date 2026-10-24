@@ -10,7 +10,20 @@ export type StudioInfo = {
   locale: string
   version: string
 }
+export type StaffChoice = 0 | 1 | 2
+export type Exercise = {
+  pieceId: string
+  first: number
+  last: number
+  tempo: number
+  staff: StaffChoice
+}
+export type Activity = { seconds: number; bar: number; date: number }
+export type Journal = { exercises: Exercise[]; playback: Record<string, Activity> }
 export interface Studio {
+  journal(): Promise<Journal>
+  exercise(item: Exercise, remove: boolean): Promise<Journal>
+  record(id: string, seconds: number, bar: number): Promise<void>
   info(): Promise<StudioInfo>
   list(): Promise<Entry[]>
   load(id: string): Promise<Piece>

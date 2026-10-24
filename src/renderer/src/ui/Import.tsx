@@ -18,7 +18,7 @@ import { extensions, prepare, rotate, type Sheet } from '../import/files'
 type Props = {
   t: Strings
   available: boolean
-  open: (piece: Piece) => void
+  open: (piece: Piece, id: string) => void
   close: () => void
   dropped: File[]
 }
@@ -109,13 +109,15 @@ export function Import({ t, available, open, close, dropped }: Props) {
       parsePiece(piece)
       setStage(t.save)
       failure = t.error
-      await window.studio.save(piece)
-      if (!abort.current.signal.aborted) open(piece)
+      const entry = await window.studio.save(piece)
+      if (!abort.current.signal.aborted) open(piece, entry.id)
     } catch {
       if (!abort.current.signal.aborted) {
         setError(failure)
         setStage('')
       }
+    } finally {
+      if (!xml && !abort.current.signal.aborted) await window.studio.cancel()
     }
   }
   return (
