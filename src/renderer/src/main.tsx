@@ -54,6 +54,7 @@ const destinations = [
 ] as const
 type Section = (typeof destinations)[number][0]
 export type Mode = 'study' | 'train' | 'perform'
+const unavailable = new Set<Section | Mode>(['train', 'perform', 'exercises'])
 
 function App({ initial }: { initial: StudioInfo }) {
   const [info, setInfo] = useState(initial)
@@ -97,7 +98,15 @@ function App({ initial }: { initial: StudioInfo }) {
   function reportError() {
     setError(t.error)
   }
+  function navigationProps(id: Section | Mode) {
+    const disabled = unavailable.has(id)
+    return {
+      disabled,
+      title: disabled ? `${t[id]} — ${t.unavailable}` : t[id],
+    }
+  }
   function go(next: Section) {
+    if (unavailable.has(next)) return
     setSection(next)
     setFocus(false)
     setError('')
@@ -129,6 +138,7 @@ function App({ initial }: { initial: StudioInfo }) {
     setError('')
   }
   function open(next: Piece, id: string, exercise?: Exercise) {
+    if (exercise && unavailable.has('train')) return
     setPiece(next)
     setCurrent((i) => i + 1)
     setPieceId(id)
@@ -208,7 +218,8 @@ function App({ initial }: { initial: StudioInfo }) {
               key={id}
               data-nav={id}
               aria-pressed={section === id}
-              title={t[id]}
+              aria-label={t[id]}
+              {...navigationProps(id)}
               onClick={() => go(id)}
             >
               <Icon />
@@ -235,7 +246,13 @@ function App({ initial }: { initial: StudioInfo }) {
             {section === 'session' && (
               <div className="modes" aria-label={t.modes}>
                 {(['study', 'train', 'perform'] as const).map((id) => (
-                  <button key={id} data-mode={id} aria-pressed={mode === id} onClick={() => setMode(id)}>
+                  <button
+                    key={id}
+                    data-mode={id}
+                    aria-pressed={mode === id}
+                    {...navigationProps(id)}
+                    onClick={() => setMode(id)}
+                  >
                     {t[id]}
                   </button>
                 ))}
@@ -255,7 +272,8 @@ function App({ initial }: { initial: StudioInfo }) {
         <div className="player" hidden={section !== 'session'}>
           <Player
             key={current}
-            {...{ piece, pieceId, t, prefs, configure, focus, mode, setMode, exercise, saveExercise }}
+            {...{ piece, pieceId, t, prefs, configure, focus, mode, exercise, saveExercise }}
+            onPractice={unavailable.has('train') ? undefined : () => setMode('train')}
             demo={piece === demoPiece}
             lang={noteLang}
             onFocus={() => setFocus(!focus)}
@@ -291,7 +309,7 @@ function App({ initial }: { initial: StudioInfo }) {
             remove={(item) => saveExercise(item, true)}
             resume={() => {
               go('session')
-              if (section === 'exercises') setMode('train')
+              if (section === 'exercises' && !unavailable.has('train')) setMode('train')
             }}
           />
         )}

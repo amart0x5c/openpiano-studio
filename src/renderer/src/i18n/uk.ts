@@ -5,6 +5,7 @@ const uk: typeof en = {
   train: 'Тренування',
   perform: 'Виконання',
   exercises: 'Вправи',
+  unavailable: 'Недоступно в цій версії',
   progress: 'Прогрес',
   side: 'Бічне меню',
   modes: 'Режим заняття',

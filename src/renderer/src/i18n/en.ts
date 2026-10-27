@@ -4,6 +4,7 @@ export default {
   train: 'Practice',
   perform: 'Perform',
   exercises: 'Exercises',
+  unavailable: 'Unavailable in this version',
   progress: 'Progress',
   side: 'Toggle sidebar',
   modes: 'Session mode',

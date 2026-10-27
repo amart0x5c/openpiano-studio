@@ -32,9 +32,15 @@ nav button {
   width: 100%;
   font-weight: 615;
 }
-nav button:hover {
+nav button:where(:enabled):hover {
   color: white;
   background: #303556;
+}
+nav button:disabled,
+.modes button:disabled,
+.practice-selection:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 nav button svg.lucide {
   width: 21px;

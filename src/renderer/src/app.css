@@ -66,7 +66,7 @@ button {
     color 0.14s;
   white-space: nowrap;
 }
-button:hover {
+button:where(:enabled):hover {
   background: #eff1f8;
   color: var(--ink);
 }
@@ -75,7 +75,7 @@ button:disabled {
   cursor: default;
 }
 button[aria-pressed='true'],
-button.chip:hover {
+button.chip:where(:enabled):hover {
   color: var(--purple);
   background: var(--tint);
 }

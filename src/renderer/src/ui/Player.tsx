@@ -47,7 +47,7 @@ type Props = {
   prefs: Preferences
   configure: Configure
   mode: Mode
-  setMode: (mode: Mode) => void
+  onPractice?: () => void
   exercise?: Exercise
   saveExercise: (item: Exercise) => Promise<boolean>
   onError: () => void
@@ -71,7 +71,7 @@ export function Player({
   prefs,
   configure,
   mode,
-  setMode,
+  onPractice,
   exercise,
   saveExercise,
   onError,
@@ -441,8 +441,9 @@ export function Player({
             {mode === 'study' && !focus && (
               <button
                 className="chip practice-selection"
-                title={t.saveRange}
-                onClick={() => setMode('train')}
+                disabled={!onPractice}
+                title={onPractice ? t.saveRange : t.unavailable}
+                onClick={onPractice}
               >
                 <BookmarkPlus />
                 {t.train}
