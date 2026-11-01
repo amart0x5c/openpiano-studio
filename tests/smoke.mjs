@@ -36,7 +36,8 @@ try {
     if (e.type() === 'error') console.log(e.text().slice(0, 350))
   })
   w.on('request', (r) => {
-    if (/^https?:/i.test(r.url()) && !r.url().startsWith('http://127.0.0.1:')) external.push(r.url())
+    if (/^https?:/i.test(r.url()) && !r.url().startsWith('http://127.0.0.1:'))
+      external.push(r.url())
   })
   w.setDefaultTimeout(7500)
   const find = (s) => w.locator(s)
@@ -44,7 +45,7 @@ try {
   const capture = async (name) => {
     if (process.argv.includes('--capture')) await w.screenshot({ path: '.studio/' + name + '.png' })
   }
-  await find('.welcome select').selectOption('uk')
+  await find('.welcome .setting select').selectOption('uk')
   profile = await w.evaluate(() => window.studio.info())
   console.log('Offline engine', profile.engine, profile.version)
   await capture('first')
@@ -143,7 +144,8 @@ try {
   await click('.loop')
   await click('.play')
   await w.waitForFunction(
-    () => document.querySelector('.track input').value > 0 && !!document.querySelector('.hit.sounding'),
+    () =>
+      document.querySelector('.track input').value > 0 && !!document.querySelector('.hit.sounding'),
   )
   await capture('play')
   await click('.play')
@@ -264,6 +266,7 @@ try {
   const expected = resolve(packaged ? base : '.studio', 'Temp', 'Smoke-' + pid)
   await app.close()
   await server?.close()
-  if (profile?.root === expected) await rm(expected, { recursive: true, force: true, maxRetries: 4 })
+  if (profile?.root === expected)
+    await rm(expected, { recursive: true, force: true, maxRetries: 4 })
   else console.log('Isolated smoke profile retained')
 }

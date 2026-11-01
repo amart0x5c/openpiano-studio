@@ -1,0 +1,181 @@
+// Offline integration test. Opt in with --models after downloading both packs
+// to .studio/Models/Assistant. Existing files are linked into an isolated profile.
+import { _electron as electron } from 'playwright-core'
+import { resolve, join } from 'node:path'
+import { readFileSync, readdirSync } from 'node:fs'
+import { link, rm } from 'node:fs/promises'
+import assert from 'node:assert/strict'
+const real = process.argv.includes('--models')
+const portable = process.argv.includes('--portable')
+const base = portable ? 'release/OpenPianoStudio' : '.studio'
+const app = await electron.launch({
+  executablePath: resolve(
+    portable ? base + '/OpenPianoStudio.exe' : 'node_modules/electron/dist/electron.exe',
+  ),
+  args: [...(portable ? [] : ['.']), '--studio-smoke'],
+})
+let profile
+try {
+  const w = await app.firstWindow()
+  w.setDefaultTimeout(10000)
+  const errors = []
+  w.on('pageerror', (e) => errors.push(e.message))
+  const find = (s) => w.locator(s)
+  const click = (s) => find(s).first().click()
+  const capture = async (name) => {
+    if (process.argv.includes('--capture')) await w.screenshot({ path: '.studio/' + name + '.png' })
+  }
+  await find('.welcome .setting select').selectOption('uk')
+  profile = await w.evaluate(() => window.studio.info())
+  await click('.welcome .primary')
+  await find('.hit').first().waitFor()
+  await click('[data-code=treble]')
+  const treble = await find('.guide strong').textContent()
+  await click('[data-code=bass]')
+  assert.notEqual(await find('.guide strong').textContent(), treble)
+  await click('.ask-sign')
+  assert.equal(await find('textarea').getAttribute('placeholder'), 'Постав запитання…')
+  await find('.assistant textarea').fill('What is this?')
+  await click('.messages button')
+  await find('.models').waitFor()
+  await capture('ai-manager')
+  const state = await w.evaluate(() => window.studio.aiStatus())
+  if (real) {
+    assert.ok(state.runtime)
+    const folder = resolve('.studio/Models/Assistant')
+    for (const name of readdirSync(folder))
+      if (name.endsWith('.gguf') && Object.hasOwn(state.files, name))
+        await link(join(folder, name), join(state.folder, name))
+    await w.evaluate(() => window.studio.manage('use', 'gemma'))
+    assert.equal((await w.evaluate(() => window.studio.aiStatus())).active, 'gemma')
+  }
+  await click('[data-nav=session]')
+  assert.equal(await find('.assistant textarea').inputValue(), 'What is this?')
+  await click('.assistant-head button:last-child')
+  const xml = readFileSync('docs/research/reference.musicxml', 'utf8')
+  const marked = xml
+    .replace(
+      '<note>',
+      '<direction><direction-type><dynamics><mf/></dynamics></direction-type></direction><note>',
+    )
+    .replace(
+      '</note>',
+      '<notations><articulations><accent/><staccato/></articulations></notations></note>',
+    )
+    .replace(
+      /(<\/notations><\/note>[\s\S]*?)<\/note>/,
+      '$1<notations><fermata/></notations></note>',
+    )
+  assert.notEqual(xml, marked)
+  await click('header .primary')
+  await find('input[type=file]').setInputFiles({
+    name: 'Signs.musicxml',
+    mimeType: 'application/xml',
+    buffer: Buffer.from(marked),
+  })
+  await click('dialog footer .primary')
+  await find('dialog').waitFor({ state: 'hidden' })
+  await find('[data-kind=fermata]').first().waitFor()
+  for (const code of ['mf', 'fermata', 'accent', 'staccato']) {
+    await click('[data-code=' + code + ']')
+    assert.equal(await find('.symbol.related').first().getAttribute('data-code'), code)
+    assert.ok(await find('.hit.related').count(), code)
+    if (code === 'mf') assert.match(await find('.guide').textContent(), /mezzo forte/i)
+  }
+  await capture('ai-guide')
+  await click('.ask-sign')
+  await find('textarea').fill('How should I play these two marks?')
+  await capture('ai-card')
+  if (real) {
+    await click('.assistant form button')
+    await find('.messages [role=status]').waitFor()
+    assert.equal(await find('.messages [role=status]').textContent(), 'Асистент готує відповідь…')
+    await find('.messages .reply, .messages [role=alert]').first().waitFor({ timeout: 250000 })
+    const answer = await find('.messages .reply').first().textContent()
+    console.log('Sign answer', answer.slice(0, 410))
+    assert.ok(answer.length > 15)
+    assert.match(answer, /accent|staccato/i)
+    await capture('ai-answer')
+    await find('textarea').fill('What if I play it slowly?')
+    await click('.assistant form button')
+    await find('.messages .reply').nth(1).waitFor({ timeout: 250000 })
+    await click('.scope button:first-child')
+    await find('textarea').fill('How many bars does this piece have?')
+    await click('.assistant form button')
+    await find('.messages .reply').first().waitFor({ timeout: 250000 })
+    assert.match(await find('.messages .reply').first().innerText(), /12|twelve/i)
+    await find('textarea').fill('Що означає бекар? Покажи на прикладі фа-дієза та фа з бекаром.')
+    await click('.assistant form button')
+    const natural = find('.messages .reply').nth(1)
+    await natural.waitFor({ timeout: 250000 })
+    console.log('Natural', (await natural.innerText()).slice(0, 370))
+    assert.doesNotMatch(await natural.innerText(), /\$|\\(natural|flat|sharp|text|mathrm)\b/)
+    assert.doesNotMatch(await natural.innerText(), /дієз\s+або\s+бекар/i)
+    await capture('ai-natural')
+    await click('.assistant-head button:last-child')
+    const image =
+      'data:image/png;base64,' + readFileSync('docs/research/piano.png').toString('base64')
+    await w.evaluate((page) => window.studio.save({ title: 'Scan review', pages: [page] }), {
+      image,
+      xml,
+    })
+    await click('[data-nav=library]')
+    await click('.library button:has-text("Scan review")')
+    await click('.assistant-toggle')
+    await click('.scope button:last-child')
+    await find('.report .check-scan,.report [role=alert]').first().waitFor({ timeout: 250000 })
+    console.log('Review', (await find('.report').innerText()).slice(0, 350))
+    assert.equal(await find('.report [role=alert]').count(), 0)
+    await w.evaluate(() => window.studio.manage('use', 'ministral'))
+    assert.equal((await w.evaluate(() => window.studio.aiStatus())).active, 'ministral')
+    const second = await w.evaluate(
+      (image) =>
+        window.studio.ask({
+          mode: 'chat',
+          id: 'check',
+          locale: 'English',
+          question: 'Name the clefs on the first two staves in one sentence.',
+          image,
+          context: 'Printed piano score',
+        }),
+      image,
+    )
+    console.log('Second model', second.error || second.text.slice(0, 300))
+    assert.ok(second.text.length > 5)
+  } else {
+    await click('.assistant-head button:last-child')
+    const image =
+      'data:image/png;base64,' + readFileSync('docs/research/piano.png').toString('base64')
+    await w.evaluate(
+      async (page) => {
+        const entry = await window.studio.save({ title: 'Completed review', pages: [page] })
+        await window.studio.reviewLog(entry.id, JSON.stringify({ complete: true, items: [] }))
+      },
+      { image, xml },
+    )
+    await click('[data-nav=library]')
+    await click('.library button:has-text("Completed review")')
+    await click('.assistant-toggle')
+    await click('.scope button:last-child')
+    await find('.report .review-scope').waitFor()
+    assert.equal(await find('.report > p').innerText(), 'Асистент не знайшов пропущених позначень.')
+    assert.equal(await find('.review-scope p').first().isVisible(), false)
+    await click('.review-scope summary')
+    assert.match(await find('.review-scope').innerText(), /Висоту й тривалість/)
+    await find('.hit').first().waitFor()
+    await capture('ai-review')
+  }
+  assert.deepEqual(errors, [])
+  console.log('Assistant test passed')
+} catch (e) {
+  const w = await app.firstWindow()
+  console.error((await w.locator('body').innerText()).slice(-600))
+  await w.screenshot({ path: '.studio/assistant-error.png' })
+  throw e
+} finally {
+  const pid = await app.evaluate(() => process.pid)
+  await app.close()
+  const expected = resolve(base, 'Temp', 'Smoke-' + pid)
+  if (profile?.root === expected)
+    await rm(expected, { recursive: true, force: true, maxRetries: 5 })
+}

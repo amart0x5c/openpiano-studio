@@ -13,6 +13,7 @@ export type Note = {
   tieStart: boolean
   tieStop: boolean
   voice: string
+  marks?: string[]
   point?: [number, number]
 }
 export type Bar = {
@@ -22,7 +23,15 @@ export type Bar = {
   repeatStart: boolean
   repeatEnd: number
 }
+export type Direction = {
+  kind: 'dynamic' | 'wedge' | 'pedal' | 'hold'
+  value: string
+  at: number
+  bar: number
+  number: string
+}
 export type Score = {
+  directions: Direction[]
   pages: { xml: string; image?: string; notes: Note[] }[]
   notes: Note[]
   bars: Bar[]
@@ -40,6 +49,7 @@ export function readXML(xml: string) {
 }
 
 export function parsePiece(piece: Piece): Score {
+  const directions: Direction[] = []
   const bars: Bar[] = []
   const notes: Note[] = []
   let duration = 0,
@@ -91,6 +101,31 @@ export function parsePiece(piece: Piece): Score {
             if (value) divisions[part] = Number(value)
             continue
           }
+          if (el.localName === 'direction') {
+            const offset = Number(el.querySelector('offset')?.textContent || 0) / divisions[part]
+            const at = duration + Math.max(0, cursor + (Number.isFinite(offset) ? offset : 0))
+            for (const sign of el.querySelectorAll('direction-type > *')) {
+              const kind = sign.localName
+              const number = sign.getAttribute('number') || '1'
+              if (kind === 'dynamics' && sign.firstElementChild)
+                directions.push({
+                  kind: 'dynamic',
+                  value: sign.firstElementChild.localName,
+                  at,
+                  bar: bar.number,
+                  number,
+                })
+              if (kind === 'wedge' || kind === 'pedal')
+                directions.push({
+                  kind,
+                  value: sign.getAttribute('type') || '',
+                  at,
+                  bar: bar.number,
+                  number,
+                })
+            }
+            continue
+          }
           if (!['note', 'backup', 'forward'].includes(el.localName)) continue
           const length = Number(el.querySelector('duration')?.textContent || 0) / divisions[part]
           if (!Number.isFinite(length) || length < 0 || length > 512) throw Error('Bad score time')
@@ -108,13 +143,31 @@ export function parsePiece(piece: Piece): Score {
             cursor += length
           }
           bar.length = Math.max(bar.length, cursor, onset + length)
+          const marks = Array.from(
+            el.querySelectorAll('notations > articulations > *, notations > fermata'),
+            (m) => m.localName,
+          )
+          if (marks.includes('fermata'))
+            directions.push({
+              kind: 'hold',
+              value: String(length),
+              at: duration + onset + length,
+              bar: bar.number,
+              number: '1',
+            })
           const pitch = el.querySelector('pitch')
           if (!pitch || el.querySelector('grace') || !length) continue
           const step = 'CDEFGAB'.indexOf(pitch.querySelector('step')?.textContent || '?')
           const alter = Number(pitch.querySelector('alter')?.textContent || 0)
           const octave = Number(pitch.querySelector('octave')?.textContent)
           const midi = 12 * (octave + 1) + [0, 2, 4, 5, 7, 9, 11][step] + alter
-          if (!Number.isFinite(midi) || midi < 0 || midi > 127 || step < 0 || !Number.isInteger(octave))
+          if (
+            !Number.isFinite(midi) ||
+            midi < 0 ||
+            midi > 127 ||
+            step < 0 ||
+            !Number.isInteger(octave)
+          )
             throw Error('Invalid pitch')
           const id = `op-${pageIndex}-${++localId}`
           el.setAttribute('id', id)
@@ -123,6 +176,7 @@ export function parsePiece(piece: Piece): Score {
             ?.nodeValue?.match(/imgpos:\s*(\d+),\s*(\d+)/)
           const note: Note = {
             id,
+            marks,
             midi,
             step,
             alter,
@@ -130,7 +184,8 @@ export function parsePiece(piece: Piece): Score {
             bar: bar.number,
             start: duration + onset,
             length,
-            staff: parts.length === 1 ? Number(el.querySelector('staff')?.textContent || 1) : part + 1,
+            staff:
+              parts.length === 1 ? Number(el.querySelector('staff')?.textContent || 1) : part + 1,
             voice: el.querySelector('voice')?.textContent || '1',
             tieStart: !!el.querySelector('tie[type="start"],tied[type="start"]'),
             tieStop: !!el.querySelector('tie[type="stop"],tied[type="stop"]'),
@@ -154,6 +209,7 @@ export function parsePiece(piece: Piece): Score {
   notes.sort((a, b) => a.start - b.start || a.midi - b.midi)
   return {
     pages,
+    directions: directions.sort((a, b) => a.at - b.at),
     notes,
     bars,
     meter,

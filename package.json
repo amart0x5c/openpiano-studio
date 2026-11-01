@@ -1,7 +1,7 @@
 {
   "name": "openpiano-studio",
   "productName": "OpenPiano Studio",
-  "version": "0.2.1",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "main": "out/main/index.js",
@@ -10,6 +10,7 @@
     "predev": "npm run licenses",
     "prebuild": "npm run licenses",
     "dev": "electron-vite dev --watch",
+    "prepare:ai": "node scripts/prepare-ai.mjs",
     "check": "tsc --noEmit",
     "build": "npm run check && electron-vite build",
     "preview": "electron-vite preview",

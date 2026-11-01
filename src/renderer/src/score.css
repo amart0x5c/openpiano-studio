@@ -321,6 +321,7 @@
 }
 
 .symbol {
+  transform: translate(-50%, -50%);
   position: absolute;
   padding: 0;
   min-width: 7px;
@@ -353,7 +354,33 @@
   font-size: 13px;
   margin-top: 6px;
 }
-.guide button {
+.guide button:first-child {
   float: right;
   margin: -7px -8px 0 0;
+}
+
+.symbol.related,
+.hit.related {
+  box-shadow: 0 0 0 2px #d67a14;
+  background: #ffbc474f;
+}
+.symbol[data-kind='artic'],
+.symbol[data-kind='fermata'] {
+  z-index: 1;
+  min-width: 9px;
+  min-height: 7px;
+}
+.guide .ask-sign {
+  margin-top: 10px;
+  color: var(--purple);
+  background: var(--tint);
+  font-size: 13px;
+  padding: 0 12px;
+}
+.guide small {
+  color: var(--muted);
+}
+.guide {
+  max-height: 95%;
+  overflow: auto;
 }

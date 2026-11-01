@@ -1,7 +1,20 @@
+import type { Status } from '../shared/ai'
 import { contextBridge, ipcRenderer } from 'electron'
 import type { Studio } from '../shared/studio'
 
 const studio: Studio = {
+  aiStatus: () => ipcRenderer.invoke('ai:status'),
+  onStatus: (update) => {
+    const handler = (_: unknown, value: Status) => update(value)
+    ipcRenderer.on('ai:status', handler)
+    return () => {
+      ipcRenderer.removeListener('ai:status', handler)
+    }
+  },
+  manage: (action, id) => ipcRenderer.invoke('ai:manage', action, id),
+  ask: (request) => ipcRenderer.invoke('ai:ask', request),
+  stop: (id) => ipcRenderer.invoke('ai:stop', id),
+  reviewLog: (id, data) => ipcRenderer.invoke('library:review', id, data),
   journal: () => ipcRenderer.invoke('library:journal'),
   exercise: (item, remove) => ipcRenderer.invoke('library:exercise', item, remove),
   record: (id, seconds, bar) => ipcRenderer.invoke('library:record', id, seconds, bar),

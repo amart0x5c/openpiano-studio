@@ -1,0 +1,317 @@
+import { useState, useEffect, useContext, useRef } from 'react'
+import { Send, X, RotateCcw, ScanEye, MessageCircle, Square, Settings2 } from 'lucide-react'
+import { Setup, useModels } from './Models'
+import { context, excerpt } from '../music/context'
+import type { Score } from '../music/score'
+import type { Topic } from '../music/signs'
+import type { Strings, Lang } from '../i18n'
+import type { Review } from './useReview'
+
+function Report({ r, t, locate }: { r: Review; t: Strings; locate: (bar: number) => void }) {
+  const a = t.ai
+  const s = useModels()
+  return (
+    <div className="report">
+      <div className="pack-head">
+        <b>{r.checking ? a.reviewing : r.saved?.complete && !r.error ? a.done : a.reviewTitle}</b>
+        {r.checking ? (
+          <button title={a.cancel} onClick={r.cancel}>
+            <Square />
+          </button>
+        ) : (
+          <button className="chip check-scan" disabled={!r.saved || !s?.active} onClick={r.check}>
+            {r.saved?.complete ? a.restart : a.review}
+          </button>
+        )}
+      </div>
+      {!!r.checking && (
+        <span>
+          {t.page} {r.checking}
+        </span>
+      )}
+      {r.error && <p role="alert">{r.error}</p>}
+      {!r.checking && !r.error && r.saved?.complete && !r.saved.items.length && <p>{a.none}</p>}
+      <details className="review-scope">
+        <summary>{a.reviewScope}</summary>
+        <p>{a.reviewDetails}</p>
+        <p>{a.reviewLimits}</p>
+      </details>
+      {!!r.saved?.items.length && <p>{a.caption}</p>}
+      {r.saved?.items.map((item, i) => (
+        <div key={i} className="finding">
+          <strong>
+            {t.page} {item.page + 1} · {t.bar} {item.bar} ·{' '}
+            {item.tempo ? '♩ = ' + item.tempo : item.sign}
+          </strong>
+          <button className="chip locate" onClick={() => locate(item.bar)}>
+            {a.jumpTo}
+          </button>
+          {item.decision === 'dismissed' ? (
+            <button disabled={!!r.checking} onClick={() => r.decide(i, undefined)}>
+              {a.restore}
+            </button>
+          ) : (
+            <>
+              {!item.decision && <p>{item.detail}</p>}
+              {item.decision === 'accepted' ? (
+                <>
+                  <small>
+                    {item.auto ? a.automatic : a.changed} {item.auto ? a.proof : ''}
+                  </small>
+                  <button disabled={!!r.checking} onClick={() => r.decide(i, 'dismissed')}>
+                    {a.undo}
+                  </button>
+                </>
+              ) : (
+                <>
+                  {!!(item.tempo || item.dynamic) && (
+                    <button disabled={!!r.checking} onClick={() => r.decide(i, 'accepted')}>
+                      {a.apply}
+                    </button>
+                  )}
+                  <button disabled={!!r.checking} onClick={() => r.decide(i, 'dismissed')}>
+                    {a.dismiss}
+                  </button>
+                </>
+              )}
+            </>
+          )}
+        </div>
+      ))}
+    </div>
+  )
+}
+type Props = {
+  locate: (bar: number) => void
+  open: boolean
+  close: () => void
+  review: Review
+  title: string
+  score: Score
+  t: Strings
+  lang: Lang
+  topic: Topic
+}
+type Message = { role: 'user' | 'assistant'; content: string }
+export function Assistant({ locate, open, close, review, title, score, t, lang, topic }: Props) {
+  const a = t.ai,
+    s = useModels(),
+    setup = useContext(Setup)
+  const [draft, write] = useState('')
+  const [history, set] = useState<Message[]>([])
+  const [full, whole] = useState(false)
+  const [error, fail] = useState('')
+  const [busy, wait] = useState(false)
+  const [result, report] = useState(false)
+  const [image, preview] = useState('')
+  const pending = useRef('')
+  const list = useRef<HTMLDivElement>(null)
+  const selected = !!(topic.sign || topic.region || topic.notes.length)
+  const key =
+    topic.sign?.id ??
+    (topic.region ? JSON.stringify(topic.region) : topic.notes.map((n) => n.id).join())
+  const scope = full || !selected ? undefined : topic
+  const region = scope?.region
+  function cancel() {
+    if (pending.current) void window.studio.stop(pending.current)
+    pending.current = ''
+    wait(false)
+  }
+  function clear() {
+    cancel()
+    set([])
+    fail('')
+  }
+  useEffect(() => {
+    whole(false)
+    report(false)
+  }, [key])
+  useEffect(() => {
+    clear()
+    return () => {
+      if (pending.current) void window.studio.stop(pending.current)
+    }
+  }, [key, full, title])
+  useEffect(() => {
+    let live = true
+    preview('')
+    if (open && region)
+      void excerpt(score.pages[region.page].image!, region)
+        .then((url) => {
+          if (live) preview(url)
+        })
+        .catch(() => fail(a.modelError))
+    return () => {
+      live = false
+    }
+  }, [open, region, score])
+  useEffect(() => {
+    if (list.current) list.current.scrollTop = list.current.scrollHeight
+  }, [open, history, busy])
+  async function ask(question: string) {
+    if (!question.trim() || busy || !s?.active) return
+    const id = (pending.current = crypto.randomUUID())
+    const message: Message = { role: 'user', content: question.trim() }
+    write('')
+    wait(true)
+    fail('')
+    set([...history, message])
+    try {
+      const reply = await window.studio.ask({
+        mode: 'chat',
+        id,
+        question: message.content,
+        history,
+        context: context(title, score, scope, lang, message.content),
+        locale: t.nativeName,
+        image: region ? image : undefined,
+      })
+      if (pending.current !== id) return
+      if (reply.error) {
+        fail(a[reply.error])
+        write(question)
+        set(history)
+      } else set([...history, message, { role: 'assistant', content: reply.text }])
+    } catch {
+      if (pending.current === id) {
+        fail(a.modelError)
+        write(question)
+        set(history)
+      }
+    } finally {
+      if (pending.current === id) {
+        pending.current = ''
+        wait(false)
+      }
+    }
+  }
+  if (!open) return null
+  const locked = busy || !s?.active || !!(region && !image)
+  return (
+    <aside className="assistant" aria-label={a.assistant}>
+      <div className="assistant-head">
+        <MessageCircle />
+        <strong>{a.assistant}</strong>
+        <button title={a.new} onClick={clear}>
+          <RotateCcw />
+        </button>
+        <button title={t.close} onClick={close}>
+          <X />
+        </button>
+      </div>
+      <div className="scope">
+        <button
+          aria-pressed={!scope && !result}
+          onClick={() => {
+            whole(true)
+            report(false)
+          }}
+        >
+          {a.whole}
+        </button>
+        {selected && (
+          <button
+            aria-pressed={!!scope && !result}
+            onClick={() => {
+              whole(false)
+              report(false)
+            }}
+          >
+            {a.selection}
+          </button>
+        )}
+        {review.available && (
+          <button title={a.reviewTitle} aria-pressed={result} onClick={() => report(true)}>
+            <ScanEye />
+            {a.see}
+            {review.saved?.items.length ? ' · ' + review.saved.items.length : ''}
+          </button>
+        )}
+      </div>
+      <div className="messages" ref={list} aria-live="polite">
+        {result && (s?.active || review.saved?.complete) ? (
+          <Report t={t} r={review} locate={locate} />
+        ) : (
+          <>
+            {scope?.sign && (
+              <div className="gloss">
+                <strong>
+                  {scope.sign.title} · {t.bar} {scope.sign.bar}
+                </strong>
+                <p>{scope.sign.description}</p>
+              </div>
+            )}
+            {region && image && <img src={image} alt={t.signs.area} />}
+            {scope?.notes.length && !scope.sign ? (
+              <strong>
+                {t.bar} {scope.notes[0].bar} · {scope.notes.length} {t.notes}
+              </strong>
+            ) : null}
+            {!s?.active ? (
+              <>
+                <p>{s?.progress ? a[s.progress.phase] : a.notReady}</p>
+                <button className="chip" onClick={setup}>
+                  <Settings2 />
+                  {a.setup}
+                </button>
+              </>
+            ) : (
+              !history.length && (
+                <>
+                  <p>{scope?.sign ? a.signHint : scope ? a.passageHint : a.empty}</p>
+                  {scope && (
+                    <button
+                      className="chip explain"
+                      disabled={locked}
+                      onClick={() => ask(scope.sign ? a.guideAction : a.explain)}
+                    >
+                      {scope.sign ? a.guideAction : a.explain}
+                    </button>
+                  )}
+                </>
+              )
+            )}
+            {history.map((m, i) => (
+              <p className={m.role === 'assistant' ? 'reply' : 'user'} key={i}>
+                {m.content}
+              </p>
+            ))}
+            {busy && <p role="status">{a.answering}</p>}
+            {error && <p role="alert">{error}</p>}
+          </>
+        )}
+      </div>
+      {(!result || (!s?.active && !review.saved?.complete)) && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            void ask(draft)
+          }}
+        >
+          <textarea
+            value={draft}
+            maxLength={2200}
+            onChange={(e) => write(e.target.value)}
+            placeholder={a.ask}
+            aria-label={a.ask}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                if (!locked) void ask(draft)
+              }
+            }}
+          />
+          {busy ? (
+            <button type="button" title={a.cancel} onClick={cancel}>
+              <Square />
+            </button>
+          ) : (
+            <button className="primary" title={a.send} disabled={locked || !draft.trim()}>
+              <Send />
+            </button>
+          )}
+        </form>
+      )}
+    </aside>
+  )
+}

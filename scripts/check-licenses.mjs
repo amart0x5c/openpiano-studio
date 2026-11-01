@@ -12,6 +12,12 @@ function requireReview(reason) {
     reason + '. Review licenses and redistribution terms before integration. See CONTRIBUTING.md.',
   )
 }
+// Pin the reviewed model repositories, filenames and paired vision projectors.
+if (
+  sha(JSON.stringify(json('licenses/assistant.json'))) !==
+  '4e2c44f178dd017022eb1058daf7ba3f222764deaeb3e760dc758fe2b0e696b8'
+)
+  requireReview('Assistant catalog changed')
 const pkg = json('package.json')
 const { packages } = json('package-lock.json')
 const direct = { ...pkg.dependencies, ...pkg.devDependencies }
@@ -47,7 +53,10 @@ if (process.argv.includes('--engine')) {
   const actual = Object.fromEntries(
     files.map((file) => [basename(file), sha(readFileSync(join(dir, file)))]),
   )
-  if (files.length !== Object.keys(review.models).length || !isDeepStrictEqual(actual, review.models))
+  if (
+    files.length !== Object.keys(review.models).length ||
+    !isDeepStrictEqual(actual, review.models)
+  )
     requireReview('Model files changed')
 }
 console.log('License inventory matches local preview baseline.')

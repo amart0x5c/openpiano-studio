@@ -1,3 +1,4 @@
+import { ModelManager } from './Models'
 import { useState, type ReactNode } from 'react'
 import {
   SlidersHorizontal,
@@ -36,6 +37,7 @@ export function loadPreferences(): Preferences {
 }
 export type Configure = (changes: Partial<Preferences>) => void
 type Props = {
+  components: boolean
   info: StudioInfo
   t: Strings
   language: ReactNode
@@ -52,8 +54,19 @@ const sections = [
   ['credits', ScrollText],
 ] as const
 
-export function Settings({ info, t, language, prefs, configure, changeWorkspace, onError }: Props) {
-  const [section, pick] = useState<(typeof sections)[number][0]>('general')
+export function Settings({
+  components,
+  info,
+  t,
+  language,
+  prefs,
+  configure,
+  changeWorkspace,
+  onError,
+}: Props) {
+  const [section, pick] = useState<(typeof sections)[number][0]>(
+    components ? 'components' : 'general',
+  )
   function folder(which: 'root' | 'workspace' | 'engine', title: string, path: string) {
     return (
       <div className="folder">
@@ -167,6 +180,8 @@ export function Settings({ info, t, language, prefs, configure, changeWorkspace,
           )}
           {section === 'components' && (
             <>
+              <ModelManager t={t.ai} />
+              <hr />
               <div className="component">
                 <ScanLine />
                 <div>
@@ -206,6 +221,8 @@ export function Settings({ info, t, language, prefs, configure, changeWorkspace,
                 https://creativecommons.org/licenses/by-sa/4.0/
               </p>
               <p>RapidOCR · PaddleOCR · Apache-2.0</p>
+              <p>llama.cpp b13525 · MIT · Components/Assistant/LICENSE*</p>
+              <p>Google Gemma 4 · Mistral AI Ministral 3 · Apache-2.0</p>
               <p>Verovio · LGPL-3.0-only</p>
               <p>Electron · React · fflate · ONNX Runtime · MIT</p>
               <p>PDF.js · DOMPurify · Apache-2.0</p>

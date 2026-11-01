@@ -1,3 +1,5 @@
+import { ModelStore } from './models'
+import { Assistant } from './assistant'
 import { app, BrowserWindow, ipcMain, dialog, shell, session } from 'electron'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -84,6 +86,31 @@ app.whenReady().then(async () => {
       { urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] },
       (_, cb) => cb({ cancel: true }),
     )
+  const store = new ModelStore(
+    root,
+    join(base, 'Components', 'Assistant', 'llama-server.exe'),
+    (state) => {
+      if (!win.isDestroyed()) win.webContents.send('ai:status', state)
+    },
+    () => assistant.close(),
+  )
+  const assistant: Assistant = new Assistant(store)
+  ipcMain.handle('ai:status', () => store.snapshot())
+  ipcMain.handle('ai:manage', async (_, action, id) => {
+    if (action === 'folder') {
+      await shell.openPath(store.folder)
+      return
+    }
+    await store.manage(action, id)
+  })
+  ipcMain.handle('ai:ask', (_, q) => assistant.ask(q))
+  ipcMain.handle('ai:stop', (_, id) => assistant.stop(id))
+  ipcMain.handle('library:review', (_, id, data) => library.reviewLog(id, data))
+  win.on('closed', () => {
+    store.cancel()
+    assistant.close()
+  })
+  win.webContents.on('render-process-gone', () => assistant.close())
   ipcMain.handle('studio:info', info)
   ipcMain.handle('library:journal', () => library.journal())
   ipcMain.handle('library:exercise', (_, item, remove) => library.exercise(item, remove))
@@ -100,7 +127,9 @@ app.whenReady().then(async () => {
     if (error) throw new Error('Folder unavailable')
   })
   ipcMain.handle('choose-workspace', async () => {
-    const result = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] })
+    const result = await dialog.showOpenDialog(win, {
+      properties: ['openDirectory', 'createDirectory'],
+    })
     if (!result.canceled && result.filePaths[0]) await library.use(result.filePaths[0])
     return info()
   })

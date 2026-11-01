@@ -1,3 +1,5 @@
+import { useReview } from './useReview'
+import { MessageCircle } from 'lucide-react'
 import { useEffect, useMemo, useState, useRef, type CSSProperties } from 'react'
 import {
   Pause,
@@ -29,7 +31,7 @@ import type { Mode } from '../main'
 import type { Piece, Exercise, StaffChoice } from '../../../shared/studio'
 import { label, type Strings, type Lang } from '../i18n'
 import { bounds, parsePiece, type Note } from '../music/score'
-import { perform, preview } from '../music/sound'
+import { perform, previewNotes } from '../music/sound'
 import { Keyboard } from './Keyboard'
 import { ScoreView, type View } from './ScoreView'
 import demoPoints from '../music/demo-points.json'
@@ -76,14 +78,16 @@ export function Player({
   saveExercise,
   onError,
 }: Props) {
+  const [chat, onChat] = useState(false)
+  const review = useReview(piece, pieceId, t, paused)
   const score = useMemo(() => {
-    const s = parsePiece(piece)
+    const s = parsePiece(review.corrected)
     if (demo)
       s.pages[0].notes.forEach((n, i) => {
         n.point = demoPoints[i] as [number, number]
       })
     return s
-  }, [piece, demo])
+  }, [review.corrected, demo])
   const training = mode === 'train'
   const performing = mode === 'perform'
   const { labels: show, keys, volume, metronome: click } = prefs
@@ -101,6 +105,9 @@ export function Player({
   })
   const [playing, setPlaying] = useState(false)
   const [bpm, setBpm] = useState(exercise?.tempo ?? score.tempo)
+  useEffect(() => {
+    if (!exercise) setBpm(score.tempo)
+  }, [score.tempo])
   const [zoom, setZoom] = useState(100)
   const [view, setView] = useState<View>('score')
   const [selected, select] = useState<Note[]>([])
@@ -211,7 +218,7 @@ export function Player({
     select(chosen)
     setOnly(false)
     seek(chosen[0].start)
-    if (chosen.length === 1) preview([chosen[0].midi])
+    if (chosen.length === 1) previewNotes(score, chosen, bpm)
   }
   function start() {
     if (playing) {
@@ -221,7 +228,11 @@ export function Player({
     if (!playable) return
     if (!range && selected.length) select([])
     const begin = range?.start ?? 0
-    if (finished.current || pos.current < begin || pos.current >= (range?.end ?? score.duration) - 1e-7)
+    if (
+      finished.current ||
+      pos.current < begin ||
+      pos.current >= (range?.end ?? score.duration) - 1e-7
+    )
       seek(begin)
     setPlaying(true)
     setPositioned(true)
@@ -253,7 +264,9 @@ export function Player({
     return perform({ score, notes, start: pos.current, bpm, click, range, loop }, seek, () => {
       setPlaying(false)
       setPositioned(true)
-      seek(Math.max(range?.start ?? 0, cursor.pause((range?.end ?? score.duration) - 1e-6)?.at ?? 0))
+      seek(
+        Math.max(range?.start ?? 0, cursor.pause((range?.end ?? score.duration) - 1e-6)?.at ?? 0),
+      )
       finished.current = true
     })
   }, [playing, paused, score, notes, bpm, loop, click, range, cursor])
@@ -278,7 +291,13 @@ export function Player({
   }, [playing, paused, pieceId])
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (paused || e.altKey || e.metaKey || e.ctrlKey || e.target instanceof HTMLSelectElement) return
+      if (
+        e.target instanceof HTMLTextAreaElement ||
+        (e.target instanceof HTMLElement && e.target.closest('.assistant'))
+      )
+        return
+      if (paused || e.altKey || e.metaKey || e.ctrlKey || e.target instanceof HTMLSelectElement)
+        return
       if (e.target instanceof HTMLInputElement && e.target.type !== 'range') return
       if (e.code === 'Space') {
         e.preventDefault()
@@ -333,6 +352,19 @@ export function Player({
           </div>
         )}
         <div className="controls">
+          <button
+            className="assistant-toggle"
+            aria-pressed={chat}
+            title={t.ai.assistant}
+            onClick={() => onChat(!chat)}
+          >
+            <MessageCircle />
+            <span>{t.ai.assistant}</span>
+            {!!review.checking && <i className="busy-dot" />}
+            {!!review.saved?.items.some((i) => i.decision !== 'dismissed') && (
+              <b>{review.saved.items.filter((i) => i.decision !== 'dismissed').length}</b>
+            )}
+          </button>
           <button
             className="name-toggle"
             title={t.showNames}
@@ -413,6 +445,10 @@ export function Player({
       )}
       <ScoreView
         {...{ score, zoom, view, lang, playing, active, selected, t, demo }}
+        chat={chat}
+        onChat={onChat}
+        review={review}
+        title={demo ? t.demo : piece.title}
         names={show && !performing ? lang : null}
         onPick={pick}
       />
@@ -452,7 +488,11 @@ export function Player({
             <button
               className="chip"
               onClick={() =>
-                preview(score.notes.filter((n) => n.start === span.start).map((n) => n.midi))
+                previewNotes(
+                  score,
+                  score.notes.filter((n) => n.start === span.start),
+                  bpm,
+                )
               }
             >
               <AudioLines />
@@ -566,7 +606,11 @@ export function Player({
               <Plus />
             </button>
           </div>
-          <button title={t.click} aria-pressed={click} onClick={() => configure({ metronome: !click })}>
+          <button
+            title={t.click}
+            aria-pressed={click}
+            onClick={() => configure({ metronome: !click })}
+          >
             <Metronome />
           </button>
           <div className="volume">

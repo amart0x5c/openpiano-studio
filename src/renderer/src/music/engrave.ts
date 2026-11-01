@@ -19,12 +19,14 @@ self.onmessage = async ({ data }: MessageEvent<{ xml: string; demo: boolean; ind
         pageMarginRight: 25,
         pageMarginTop: 52,
         pageMarginBottom: 46,
-        spacingSystem: 8,
+        spacingSystem: 16,
         spacingStaff: 10,
       })
       if (!toolkit.loadData(data.xml)) throw Error('Cannot engrave')
-      const pages = Array.from({ length: toolkit.getPageCount() }, (_, i) => toolkit.renderToSVG(i + 1))
-      self.postMessage({ index: data.index, pages })
+      const pages = Array.from({ length: toolkit.getPageCount() }, (_, i) =>
+        toolkit.renderToSVG(i + 1),
+      )
+      self.postMessage({ index: data.index, pages, mei: toolkit.getMEI() })
     } finally {
       toolkit.destroy()
     }

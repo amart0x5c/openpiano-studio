@@ -1,3 +1,4 @@
+import { Setup, FirstModel, ModelActivity } from './ui/Models'
 import { useEffect, useState, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -69,6 +70,7 @@ function App({ initial }: { initial: StudioInfo }) {
     setPrefs((old) => ({ ...old, ...updates }))
   }
   const [section, setSection] = useState<Section>('session')
+  const [components, openComponents] = useState(false)
   const [mode, setMode] = useState<Mode>('study')
   const [pieceId, setPieceId] = useState('demo')
   const [exercise, setExercise] = useState<Exercise>()
@@ -107,6 +109,7 @@ function App({ initial }: { initial: StudioInfo }) {
   }
   function go(next: Section) {
     if (unavailable.has(next)) return
+    openComponents(false)
     setSection(next)
     setFocus(false)
     setError('')
@@ -202,169 +205,183 @@ function App({ initial }: { initial: StudioInfo }) {
     </button>
   )
   return (
-    <div
-      className={'app' + (prefs.compact ? ' compact' : '') + (focus ? ' focused' : '')}
-      onDragOver={(e) => e.preventDefault()}
-      onDrop={(e) => {
-        e.preventDefault()
-        if (!modal && e.dataTransfer.files.length) startImport(Array.from(e.dataTransfer.files))
+    <Setup.Provider
+      value={() => {
+        go('settings')
+        openComponents(true)
       }}
     >
-      {!focus && (
-        <nav aria-label={t.side}>
-          <Mark />
-          {destinations.map(([id, Icon]) => (
-            <button
-              key={id}
-              data-nav={id}
-              aria-pressed={section === id}
-              aria-label={t[id]}
-              {...navigationProps(id)}
-              onClick={() => go(id)}
-            >
-              <Icon />
-              <span>{t[id]}</span>
-            </button>
-          ))}
-          <button
-            className="collapse"
-            title={prefs.compact ? t.expand : t.collapse}
-            onClick={() => configure({ compact: !prefs.compact })}
-          >
-            {prefs.compact ? <PanelLeftOpen /> : <PanelLeftClose />}
-          </button>
-        </nav>
-      )}
-      <div className="content">
-        {!focus && (
-          <header>
-            <div className="brand">
-              <div>
-                OpenPiano<small>Studio</small>
-              </div>
-            </div>
-            {section === 'session' && (
-              <div className="modes" aria-label={t.modes}>
-                {(['study', 'train', 'perform'] as const).map((id) => (
-                  <button
-                    key={id}
-                    data-mode={id}
-                    aria-pressed={mode === id}
-                    {...navigationProps(id)}
-                    onClick={() => setMode(id)}
-                  >
-                    {t[id]}
-                  </button>
-                ))}
-              </div>
-            )}
-            {importButton}
-          </header>
-        )}
-        {error && !modal && (
-          <div className="warn" role="alert">
-            {error}
-            <button title={t.close} onClick={() => setError('')}>
-              <X />
-            </button>
-          </div>
-        )}
-        <div className="player" hidden={section !== 'session'}>
-          <Player
-            key={current}
-            {...{ piece, pieceId, t, prefs, configure, focus, mode, exercise, saveExercise }}
-            onPractice={unavailable.has('train') ? undefined : () => setMode('train')}
-            demo={piece === demoPiece}
-            lang={noteLang}
-            onFocus={() => setFocus(!focus)}
-            paused={section !== 'session' || !!modal}
-            onError={reportError}
-          />
-        </div>
-        {section === 'library' && (
-          <main className="library page-content">
-            <h1>{t.library}</h1>
-            {[{ id: 'demo', title: t.demo, date: 0, pageCount: 1 }, ...entries].map((e) => (
-              <button key={e.id} onClick={() => reopen(e.id)}>
-                {e.id === 'demo' ? <Mark /> : <Music2 />}
-                <div>
-                  {e.title}
-                  <small>
-                    {e.id === 'demo'
-                      ? t.example
-                      : new Date(e.date).toLocaleDateString(lang) + ' · ' + e.pageCount + ' ' + t.pages}
-                  </small>
-                </div>
-                {pieceId === e.id && <span className="tag">{t.resume}</span>}
-                <ChevronRight />
-              </button>
-            ))}
-            {!entries.length && <p>{t.empty}</p>}
-          </main>
-        )}
-        {(section === 'exercises' || section === 'progress') && (
-          <Activity
-            {...{ entries, journal, lang, section, t }}
-            open={reopen}
-            remove={(item) => saveExercise(item, true)}
-            resume={() => {
-              go('session')
-              if (section === 'exercises' && !unavailable.has('train')) setMode('train')
-            }}
-          />
-        )}
-        {section === 'settings' && (
-          <Settings
-            {...{ info, t, language, prefs, configure, changeWorkspace }}
-            onError={reportError}
-          />
-        )}
-      </div>
-      <dialog
-        ref={dialog}
-        className={modal || ''}
-        aria-labelledby="dialog-heading"
-        onCancel={(e) => {
+      <div
+        className={'app' + (prefs.compact ? ' compact' : '') + (focus ? ' focused' : '')}
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
           e.preventDefault()
-          if (modal !== 'welcome') close()
+          if (!modal && e.dataTransfer.files.length) startImport(Array.from(e.dataTransfer.files))
         }}
       >
-        {modal !== 'welcome' && (
-          <button className="close" title={t.close} onClick={close}>
-            <X />
-          </button>
-        )}
-        {modal === 'import' && (
-          <Import t={t} available={info.engine} open={open} close={close} dropped={files} />
-        )}
-        {modal === 'welcome' && (
-          <>
-            <div className="hero">
-              <Mark />
-              <div className="motif" aria-hidden="true">
-                {Array.from({ length: 10 }, (_, i) => (
-                  <i key={i} />
-                ))}
-              </div>
-            </div>
-            <h2 id="dialog-heading">{t.welcome}</h2>
-            <p>{t.intro}</p>
-            {language}
-            <div className="ready">
-              <CheckCircle2 />
-              <div>
-                <strong>{t.ready}</strong>
-                <p>{info.engine ? t.includes : t.missing}</p>
-              </div>
-            </div>
-            <button className="primary" onClick={close}>
-              {t.start}
-              <ChevronRight />
+        {!focus && (
+          <nav aria-label={t.side}>
+            <Mark />
+            {destinations.map(([id, Icon]) => (
+              <button
+                key={id}
+                data-nav={id}
+                aria-pressed={section === id}
+                aria-label={t[id]}
+                {...navigationProps(id)}
+                onClick={() => go(id)}
+              >
+                <Icon />
+                <span>{t[id]}</span>
+              </button>
+            ))}
+            <button
+              className="collapse"
+              title={prefs.compact ? t.expand : t.collapse}
+              onClick={() => configure({ compact: !prefs.compact })}
+            >
+              {prefs.compact ? <PanelLeftOpen /> : <PanelLeftClose />}
             </button>
-          </>
+          </nav>
         )}
-      </dialog>
-    </div>
+        <div className="content">
+          {!focus && (
+            <header>
+              <div className="brand">
+                <div>
+                  OpenPiano<small>Studio</small>
+                </div>
+              </div>
+              {section === 'session' && (
+                <div className="modes" aria-label={t.modes}>
+                  {(['study', 'train', 'perform'] as const).map((id) => (
+                    <button
+                      key={id}
+                      data-mode={id}
+                      aria-pressed={mode === id}
+                      {...navigationProps(id)}
+                      onClick={() => setMode(id)}
+                    >
+                      {t[id]}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {section !== 'settings' && <ModelActivity t={t.ai} />}
+              {importButton}
+            </header>
+          )}
+          {error && !modal && (
+            <div className="warn" role="alert">
+              {error}
+              <button title={t.close} onClick={() => setError('')}>
+                <X />
+              </button>
+            </div>
+          )}
+          <div className="player" hidden={section !== 'session'}>
+            <Player
+              key={current}
+              {...{ piece, pieceId, t, prefs, configure, focus, mode, exercise, saveExercise }}
+              onPractice={unavailable.has('train') ? undefined : () => setMode('train')}
+              demo={piece === demoPiece}
+              lang={noteLang}
+              onFocus={() => setFocus(!focus)}
+              paused={section !== 'session' || !!modal}
+              onError={reportError}
+            />
+          </div>
+          {section === 'library' && (
+            <main className="library page-content">
+              <h1>{t.library}</h1>
+              {[{ id: 'demo', title: t.demo, date: 0, pageCount: 1 }, ...entries].map((e) => (
+                <button key={e.id} onClick={() => reopen(e.id)}>
+                  {e.id === 'demo' ? <Mark /> : <Music2 />}
+                  <div>
+                    {e.title}
+                    <small>
+                      {e.id === 'demo'
+                        ? t.example
+                        : new Date(e.date).toLocaleDateString(lang) +
+                          ' · ' +
+                          e.pageCount +
+                          ' ' +
+                          t.pages}
+                    </small>
+                  </div>
+                  {pieceId === e.id && <span className="tag">{t.resume}</span>}
+                  <ChevronRight />
+                </button>
+              ))}
+              {!entries.length && <p>{t.empty}</p>}
+            </main>
+          )}
+          {(section === 'exercises' || section === 'progress') && (
+            <Activity
+              {...{ entries, journal, lang, section, t }}
+              open={reopen}
+              remove={(item) => saveExercise(item, true)}
+              resume={() => {
+                go('session')
+                if (section === 'exercises' && !unavailable.has('train')) setMode('train')
+              }}
+            />
+          )}
+          {section === 'settings' && (
+            <Settings
+              components={components}
+              {...{ info, t, language, prefs, configure, changeWorkspace }}
+              onError={reportError}
+            />
+          )}
+        </div>
+        <dialog
+          ref={dialog}
+          className={modal || ''}
+          aria-labelledby="dialog-heading"
+          onCancel={(e) => {
+            e.preventDefault()
+            if (modal !== 'welcome') close()
+          }}
+        >
+          {modal !== 'welcome' && (
+            <button className="close" title={t.close} onClick={close}>
+              <X />
+            </button>
+          )}
+          {modal === 'import' && (
+            <Import t={t} available={info.engine} open={open} close={close} dropped={files} />
+          )}
+          {modal === 'welcome' && (
+            <>
+              <div className="hero">
+                <Mark />
+                <div className="motif" aria-hidden="true">
+                  {Array.from({ length: 10 }, (_, i) => (
+                    <i key={i} />
+                  ))}
+                </div>
+              </div>
+              <h2 id="dialog-heading">{t.welcome}</h2>
+              <p>{t.intro}</p>
+              {language}
+              <div className="ready">
+                <CheckCircle2 />
+                <div>
+                  <strong>{t.ready}</strong>
+                  <p>{info.engine ? t.includes : t.missing}</p>
+                </div>
+              </div>
+              <FirstModel t={t.ai} close={close} />
+              <button className="primary" onClick={close}>
+                {t.ai.without}
+                <ChevronRight />
+              </button>
+            </>
+          )}
+        </dialog>
+      </div>
+    </Setup.Provider>
   )
 }
 window.studio

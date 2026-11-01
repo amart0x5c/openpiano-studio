@@ -1,3 +1,4 @@
+import { expression } from './expression'
 import { attacks, passages, type Note, type Score, type Span } from './score'
 
 let audio: AudioContext
@@ -62,6 +63,16 @@ export function preview(midis: number[]) {
   for (const m of midis) play(m, now, 0.65, 0.32, master)
 }
 
+export function previewNotes(score: Score, notes: Note[], bpm: number) {
+  const now = context().currentTime
+  const style = expression(score)
+  for (const note of notes) {
+    const span = { start: note.start, end: score.duration }
+    const { gain, until } = style.sound({ note, at: note.start, length: note.length }, span)
+    play(note.midi, now, Math.min(3, (style.clock(span).elapsed(until) * 60) / bpm), gain, master)
+  }
+}
+
 type Options = {
   score: Score
   notes: Note[]
@@ -81,6 +92,8 @@ export function perform(options: Options, frame: (beat: number) => void, end: ()
   let path = passages(score, options.start, range)
   let index = 0,
     origin = ctx.currentTime + 0.06
+  const style = expression(score)
+  let clock = style.clock(path[0])
   let events = attacks(notes, path[0]),
     next = 0,
     beat = Math.ceil(path[0].start)
@@ -93,8 +106,8 @@ export function perform(options: Options, frame: (beat: number) => void, end: ()
   function tick() {
     let part = path[index]
     const now = ctx.currentTime
-    if (now >= origin + (part.end - part.start) * sec) {
-      origin += (part.end - part.start) * sec
+    if (now >= origin + clock.elapsed(part.end) * sec) {
+      origin += clock.elapsed(part.end) * sec
       index++
       if (index === path.length) {
         if (!loop) {
@@ -106,24 +119,26 @@ export function perform(options: Options, frame: (beat: number) => void, end: ()
         index = 0
       }
       part = path[index]
+      clock = style.clock(part)
       events = attacks(notes, part)
       next = 0
       beat = Math.ceil(part.start)
     }
-    const position = part.start + (now - origin) / sec
+    const position = clock.written((now - origin) / sec)
     const horizon = position + 0.16 / sec
     while (next < events.length && events[next].at < horizon) {
       const e = events[next++]
+      const { until, gain } = style.sound(e, part)
       play(
         e.note.midi,
-        origin + (e.at - part.start) * sec,
-        e.length * sec,
-        e.note.staff === 1 ? 0.3 : 0.24,
+        origin + clock.elapsed(e.at) * sec,
+        (clock.elapsed(until) - clock.elapsed(e.at)) * sec,
+        gain,
         bus,
       )
     }
     while (click && beat < horizon && beat < part.end) {
-      const at = origin + (beat - part.start) * sec
+      const at = origin + clock.elapsed(beat) * sec
       const osc = ctx.createOscillator(),
         g = ctx.createGain()
       osc.frequency.value = score.bars.some((b) => Math.abs(b.start - beat) < 0.001) ? 1400 : 980

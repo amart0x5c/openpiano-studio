@@ -78,7 +78,11 @@ export class Library {
     )
       throw Error('Invalid activity')
     await this.update((data) => {
-      data.playback[id] = { seconds: (data.playback[id]?.seconds ?? 0) + seconds, bar, date: Date.now() }
+      data.playback[id] = {
+        seconds: (data.playback[id]?.seconds ?? 0) + seconds,
+        bar,
+        date: Date.now(),
+      }
     })
   }
 
@@ -120,6 +124,21 @@ export class Library {
       }
     }
     return entries.sort((a, b) => b.date - a.date)
+  }
+
+  // Keep review decisions beside the source. Never rewrite the imported score.
+  async reviewLog(id: string, data?: string) {
+    if (!isId(id)) throw Error('Invalid library entry')
+    const path = join(this.directory, 'Library', id, 'review.json')
+    if (data === undefined) return existsSync(path) ? readFile(path, 'utf8') : ''
+    if (typeof data !== 'string' || data.length > 2_000_000) throw Error('Invalid review')
+    const task = this.writes.then(async () => {
+      await writeFile(path + '.new', data, 'utf8')
+      await rename(path + '.new', path)
+    })
+    this.writes = task.catch(() => {})
+    await task
+    return data
   }
 
   async load(id: string): Promise<Piece> {

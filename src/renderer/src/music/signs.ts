@@ -1,0 +1,202 @@
+import type { Note, Score } from './score'
+import type { Strings } from '../i18n'
+
+export type Sign = {
+  kind: string
+  code: string
+  title: string
+  description: string
+  bar: number
+  ids: string[]
+  id: string
+}
+export type Region = { page: number; x: number; y: number; w: number; h: number }
+export type Topic = { sign?: Sign; region?: Region; notes: Note[] }
+
+const glyphs: Record<string, string> = {
+  E050: 'treble',
+  E062: 'bass',
+  E05C: 'alto',
+  E260: 'flat',
+  E261: 'natural',
+  E262: 'sharp',
+  E4A0: 'accent',
+  E4A1: 'accent',
+  E4A2: 'staccato',
+  E4A3: 'staccato',
+  E4A4: 'tenuto',
+  E4A5: 'tenuto',
+  E4A6: 'veryShort',
+  E4A7: 'veryShort',
+  E4AC: 'marcato',
+  E4AD: 'marcato',
+  E650: 'pedDown',
+  E655: 'pedUp',
+}
+const dyn = ['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff']
+const italian = [
+  'pianississimo',
+  'pianissimo',
+  'piano',
+  'mezzo piano',
+  'mezzo forte',
+  'forte',
+  'fortissimo',
+  'fortississimo',
+]
+const kinds =
+  'clef meterSig keySig accid rest mRest tie slur tempo dynam hairpin pedal barLine artic fermata dots tupletNum ending trill arpeg'.split(
+    ' ',
+  )
+const idOf = (e: Element | null) => e?.getAttribute('xml:id') || ''
+
+// Verovio shares IDs between the engraving and its MEI. Follow the semantic
+// endpoints even when notes move during layout or cross a system boundary.
+export function readSigns(mei: string) {
+  const map = new Map<string, Element>()
+  const doc = new DOMParser().parseFromString(mei, 'application/xml')
+  for (const el of doc.getElementsByTagName('*')) if (idOf(el)) map.set(idOf(el), el)
+  return map
+}
+export function describeMarks(
+  el: HTMLElement,
+  score: Score,
+  mei: Map<string, Element>,
+  t: Strings,
+) {
+  const notes = new Map(score.notes.map((n) => [n.id, n]))
+  const elements = el.querySelectorAll(kinds.map((k) => 'g.' + k).join(',') + ', g.beam > polygon')
+  const result: { item: Element; sign: Sign }[] = []
+  const ref = (id: string) => {
+    const note = notes.get(id)
+    if (note) return [note]
+    return Array.from(mei.get(id)?.querySelectorAll('note') ?? [])
+      .map((n) => notes.get(idOf(n)))
+      .filter((n): n is Note => !!n)
+  }
+  for (const item of elements) {
+    const kind =
+      item.localName === 'polygon' ? 'beam' : kinds.find((k) => item.classList.contains(k))!
+    const entryId = item.id || item.parentElement?.id || ''
+    const meta = mei.get(entryId)
+    const attr = (key: string) => meta?.getAttribute(key) || ''
+    const uses = Array.from(item.querySelectorAll('use'), (u) =>
+      (u.getAttribute('href') || u.getAttribute('xlink:href') || '').slice(1, 5).toUpperCase(),
+    )
+    const glyph = uses[0]
+    const measure = item.closest('.measure') ?? item.closest('.system')?.querySelector('.measure')
+    const bar =
+      Number(mei.get(measure?.id || '')?.getAttribute('n')) ||
+      notes.get(measure?.querySelector('.note')?.id || '')?.bar ||
+      1
+    const b = score.bars[bar - 1]
+    if (!b) continue
+    const parent = item.closest('.note,.chord')
+    const first = ref(
+      attr('startid').slice(1) || parent?.id || item.querySelector('.note')?.id || '',
+    )
+    const last = ref(attr('endid').slice(1))
+    let related = first
+    let code = glyphs[glyph] ?? kind
+    if (kind === 'clef' && /^E05[0-5]$/.test(glyph)) code = 'treble'
+    if (kind === 'clef' && /^E06[2-6]$/.test(glyph)) code = 'bass'
+    if (kind === 'accid' && item.closest('.keySig')) continue
+    if (kind === 'tupletNum') code = 'tuplet'
+    if (kind === 'hairpin') code = attr('form') === 'dim' ? 'dim' : 'cres'
+    if (kind === 'pedal' && attr('dir')) code = attr('dir') === 'up' ? 'pedUp' : 'pedDown'
+    if (kind === 'barLine') {
+      if (uses.includes('E044')) {
+        const forward = mei.get(measure?.id || '')?.getAttribute('left') === 'rptstart'
+        const start = forward
+          ? bar
+          : (score.bars.slice(0, bar).findLast((m) => m.repeatStart)?.number ?? 1)
+        const end = forward
+          ? (score.bars.find((m) => m.number >= start && m.repeatEnd)?.number ?? bar)
+          : bar
+        code = forward && !b.repeatEnd ? 'startRepeat' : 'endRepeat'
+        related = score.notes.filter((n) => n.bar >= start && n.bar <= end)
+      } else code = 'bar'
+    }
+    if (kind === 'tie' || kind === 'slur') {
+      const a = first[0],
+        z = last[0]
+      related =
+        kind === 'slur' && a && z
+          ? score.notes.filter(
+              (n) =>
+                n.staff === a.staff &&
+                n.voice === a.voice &&
+                n.start >= a.start &&
+                n.start <= z.start,
+            )
+          : first.concat(last)
+    }
+    if (kind === 'hairpin' || kind === 'dynam' || kind === 'pedal') {
+      const type = kind === 'hairpin' ? 'wedge' : kind === 'dynam' ? 'dynamic' : 'pedal'
+      const d = score.directions.find(
+        (d) =>
+          d.bar === bar &&
+          d.kind === type &&
+          d.value !== 'stop' &&
+          (type !== 'dynamic' || d.value === meta?.textContent?.trim()),
+      )
+      if (d) {
+        const to =
+          score.directions.find((v) => v.kind === type && v.at > d.at && v.number === d.number)
+            ?.at ?? score.duration
+        if (kind === 'dynam') {
+          const at = score.notes.find((n) => n.start >= d.at)?.start
+          related = score.notes.filter((n) => n.start === at)
+        } else related = score.notes.filter((n) => n.start >= d.at && n.start < to)
+      }
+    }
+    if (kind === 'fermata' && first.length)
+      related = score.notes.filter((n) => n.start === first[0].start && n.staff === first[0].staff)
+    if (kind === 'beam') related = ref(entryId)
+    if (kind === 'artic' && parent?.classList.contains('chord')) related = ref(parent.id)
+    const { marks, combo, dy, rests } = t.notation
+    const entry = marks[code as keyof typeof marks] || t.guide[kind as keyof typeof t.guide]
+    if (!entry) continue
+    let [title, description] = entry
+    if (
+      kind === 'artic' &&
+      related.some((n) => n.marks?.includes('accent') && n.marks?.includes('staccato'))
+    )
+      description += ' ' + combo
+    if (kind === 'dynam') {
+      const value = meta?.textContent?.trim() || item.textContent?.trim() || ''
+      const i = dyn.indexOf(value)
+      if (i >= 0) {
+        code = value
+        title = value + ' · ' + t.notation.dynamicNames[i]
+        description =
+          (t.notation.dynamicNames[i] === italian[i] ? '' : italian[i] + '. ') +
+          t.signs.dynamic +
+          ' ' +
+          dy[i] +
+          '. ' +
+          t.signs.change
+      } else if (value) title = value + ' · ' + title
+    }
+    if (kind === 'meterSig') {
+      const digits = uses.filter((g) => /^E08[0-9]$/.test(g)).map((g) => g[3])
+      if (digits.length >= 2) title += ' · ' + digits.slice(0, -1).join('') + '/' + digits.at(-1)
+    }
+    if (kind === 'rest')
+      title = rests[['1', '2', '4', '8', '16', '32'].indexOf(attr('dur'))] ?? title
+    if (kind === 'tempo' && meta?.textContent?.trim())
+      title += ' · ' + meta.textContent.trim().slice(0, 60)
+    if (kind === 'tupletNum' && uses.length)
+      title +=
+        ' · ' +
+        uses
+          .map((g) => parseInt(g, 16) - 0xe880)
+          .filter((n) => n >= 0 && n <= 9)
+          .join('')
+    result.push({
+      item,
+      sign: { kind, id: entryId, bar, code, title, description, ids: related.map((n) => n.id) },
+    })
+  }
+  return result
+}

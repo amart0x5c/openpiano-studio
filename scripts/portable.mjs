@@ -1,4 +1,11 @@
-import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, readdirSync } from 'node:fs'
+import {
+  readFileSync,
+  writeFileSync,
+  existsSync,
+  mkdirSync,
+  copyFileSync,
+  readdirSync,
+} from 'node:fs'
 import { join, dirname } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -9,7 +16,8 @@ const root = process.argv.includes('--stage')
   ? '.studio/stage/OpenPianoStudio'
   : 'release/OpenPianoStudio'
 const engine = '.studio/Components/Recognize'
-if (!existsSync(join(engine, 'Recognize.exe'))) throw Error('Run engine/build.ps1 before packaging.')
+if (!existsSync(join(engine, 'Recognize.exe')))
+  throw Error('Run engine/build.ps1 before packaging.')
 execFileSync(process.execPath, ['scripts/check-licenses.mjs', '--engine'], { stdio: 'inherit' })
 const notices = JSON.parse(
   execFileSync('.venv/Scripts/python.exe', ['-B', 'engine/check_components.py'], {
@@ -68,10 +76,15 @@ add(
   ),
 )
 include('recognition', engine, 'Components/Recognize/')
+const { assistantFiles } = await import('./prepare-ai.mjs')
+for (const file of assistantFiles) {
+  const name = 'Components/Assistant/' + file
+  add('assistant', name, join('.studio', name))
+}
 for (const name of notices) {
   add('notices', 'Licenses/engine/' + name, join('.studio/notices', name))
 }
-for (const name of ['preview.json', 'LGPL-3.0.txt', 'GPL-3.0.txt']) {
+for (const name of ['preview.json', 'assistant.json', 'LGPL-3.0.txt', 'GPL-3.0.txt']) {
   add('notices', 'Licenses/' + name, 'licenses/' + name)
 }
 for (const name of [...Object.keys(pkg.dependencies), 'scheduler']) {

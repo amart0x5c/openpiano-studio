@@ -1,12 +1,19 @@
 import { useEffect, useRef, useState, useMemo, useLayoutEffect, memo } from 'react'
 import type { PointerEvent } from 'react'
-import { X } from 'lucide-react'
+import { describeMarks, readSigns, type Region, type Sign } from '../music/signs'
+import { Assistant } from './Assistant'
+import type { Review } from './useReview'
+import { X, MessageCircle } from 'lucide-react'
 import DOMPurify from 'dompurify'
 import type { Note, Score } from '../music/score'
 import { label, type Lang, type Strings } from '../i18n'
 
 export type View = 'score' | 'source' | 'both'
 type Props = {
+  chat: boolean
+  onChat: (open: boolean) => void
+  review: Review
+  title: string
   score: Score
   view: View
   zoom: number
@@ -34,45 +41,66 @@ function cleanSVG(markup: string) {
   return svg
 }
 
-type SymbolKind = keyof Strings['guide']
-type Marking = { kind: SymbolKind; x: number; y: number; width: number; height: number }
+type Drawing = { pages: string[]; meta: Map<string, Element> }
+type Marking = { sign: Sign; x: number; y: number; width: number; height: number }
 
-function markings(el: HTMLElement, rect: DOMRect, guide: Strings['guide']) {
-  const marks: Marking[] = []
-  for (const kind of Object.keys(guide) as SymbolKind[]) {
-    for (const item of el.querySelectorAll('g.' + kind)) {
-      // SMuFL E044 is the repeat dot. Ordinary barlines have no guide entry.
+// Fit chord names into lanes outside the staff. Keep each label centred over
+// its note, moving it vertically only when it would collide with its neighbour.
+function packLabels(el: HTMLElement) {
+  const labels = Array.from(el.querySelectorAll<HTMLElement>('.note-label'))
+  const rects = labels.map((label) => label.getBoundingClientRect())
+  const occupied: { left: number; right: number; top: number; bottom: number }[] = []
+  const targets = labels.map((label, i) => {
+    const r = rects[i]
+    const dir = label.classList.contains('above') ? -1 : 1
+    const x = r.left,
+      right = r.right
+    let top = r.top - Number(label.dataset.lift ?? 0)
+    const initial = top
+    for (let lane = 0; lane < 8; lane++) {
       if (
-        kind === 'barLine' &&
-        !Array.from(item.querySelectorAll('use')).some((u) =>
-          (u.getAttribute('href') || u.getAttribute('xlink:href'))?.startsWith('#E044-'),
+        !occupied.some(
+          (a) =>
+            a.left < right + 2 &&
+            a.right > x - 2 &&
+            a.top < top + r.height + 1 &&
+            a.bottom > top - 1,
         )
       )
-        continue
-      const r = item.getBoundingClientRect()
-      if (!r.width || !r.height) continue
-      marks.push({
-        kind,
-        x: ((r.left - rect.left) / rect.width) * 100,
-        y: ((r.top - rect.top) / rect.height) * 100,
-        width: (r.width / rect.width) * 100,
-        height: (r.height / rect.height) * 100,
-      })
+        break
+      top += dir * (r.height + 2)
     }
-  }
-  return marks
+    occupied.push({ left: x, right, top, bottom: top + r.height })
+    return top - initial
+  })
+  labels.forEach((label, i) => {
+    label.dataset.lift = String(targets[i])
+    label.style.translate = '0 ' + targets[i] + 'px'
+  })
 }
-
 type Hit = { n: Note; x: number; y: number; labelY: number }
 type SurfaceProps = {
   notes: Note[]
+  score: Score
+  meta?: Map<string, Element>
+  onSign: (sign: Sign) => void
   markup?: string
   image?: string
   names: Lang | null
   lang: Lang
   t: Strings
 }
-const Surface = memo(function Surface({ notes, markup, image, names, lang, t }: SurfaceProps) {
+const Surface = memo(function Surface({
+  notes,
+  markup,
+  image,
+  names,
+  lang,
+  t,
+  score,
+  meta,
+  onSign,
+}: SurfaceProps) {
   const ref = useRef<HTMLDivElement>(null)
   const [symbols, setSymbols] = useState<Marking[]>([])
   const [hits, setHits] = useState<Hit[]>([])
@@ -82,7 +110,20 @@ const Surface = memo(function Surface({ notes, markup, image, names, lang, t }: 
     el.replaceChildren(cleanSVG(markup))
     const parent = el.getBoundingClientRect()
     if (!parent.width) return
-    setSymbols(markings(el, parent, t.guide))
+    const signs: Marking[] = []
+    for (const { item, sign } of describeMarks(el, score, meta!, t)) {
+      const r = item.getBoundingClientRect()
+      if (!r.width || (!r.height && sign.kind !== 'beam')) continue
+      signs.push({
+        sign,
+        x: ((r.left + r.width / 2 - parent.left) * 100) / parent.width,
+        y: ((r.top + r.height / 2 - parent.top) * 100) / parent.height,
+        width: (r.width * 100) / parent.width,
+        height: (r.height * 100) / parent.height,
+      })
+    }
+    // Small signs should win over a large overlapping phrase arc.
+    setSymbols(signs.sort((a, b) => b.width * b.height - a.width * a.height))
     const byId = new Map(notes.map((n) => [n.id, n]))
     const points: Hit[] = []
     const edges = new Map<Element, number>()
@@ -117,7 +158,19 @@ const Surface = memo(function Surface({ notes, markup, image, names, lang, t }: 
       })
     }
     setHits(points)
-  }, [markup, notes])
+  }, [markup, notes, meta, score, t])
+  useLayoutEffect(() => {
+    const el = ref.current?.parentElement
+    if (!el || !names || !hits.length) return
+    const place = () => packLabels(el)
+    place()
+    const resize = new ResizeObserver(place)
+    resize.observe(el)
+    void document.fonts.ready.then(() => {
+      if (el.isConnected) place()
+    })
+    return () => resize.disconnect()
+  }, [names, hits])
   // One label per chord and staff.
   const labels = useMemo(() => {
     const groups = new Map<string, Hit[]>()
@@ -141,22 +194,30 @@ const Surface = memo(function Surface({ notes, markup, image, names, lang, t }: 
             setHits(
               notes
                 .filter((n) => n.point)
-                .map((n) => ({ n, x: (n.point![0] / w) * 100, y: (n.point![1] / h) * 100, labelY: 0 })),
+                .map((n) => ({
+                  n,
+                  x: (n.point![0] / w) * 100,
+                  y: (n.point![1] / h) * 100,
+                  labelY: 0,
+                })),
             )
           }}
         />
       ) : (
         <div ref={ref} className="engraving" />
       )}
-      {symbols.map(({ kind, x, y, width, height }, i) => (
+      {symbols.map(({ sign, x, y, width, height }, i) => (
         <button
           key={i}
           type="button"
-          data-kind={kind}
+          data-kind={sign.kind}
+          data-code={sign.code}
+          data-mark={sign.id}
+          onClick={() => onSign(sign)}
           className="symbol"
           style={{ left: x + '%', top: y + '%', width: width + '%', height: height + '%' }}
-          title={t.guide[kind][0]}
-          aria-label={t.guide[kind][0]}
+          title={sign.title}
+          aria-label={sign.title}
         />
       ))}
       {hits.map(({ n, x, y }) => (
@@ -189,7 +250,15 @@ const Surface = memo(function Surface({ notes, markup, image, names, lang, t }: 
   )
 })
 
-type Drag = { x: number; y: number; toX: number; toY: number; extend: boolean; id?: string }
+type Drag = {
+  image?: HTMLImageElement
+  x: number
+  y: number
+  toX: number
+  toY: number
+  extend: boolean
+  id?: string
+}
 function revealNotes(el: HTMLElement, nodes: Map<string, HTMLElement>, notes: Note[]) {
   const targets = notes.map((n) => nodes.get(n.id)).filter((n): n is HTMLElement => !!n)
   if (!targets.length) return
@@ -202,19 +271,25 @@ function revealNotes(el: HTMLElement, nodes: Map<string, HTMLElement>, notes: No
   // When two systems overlap in time, follow the newly struck note.
   const y = bottom - top > box.height - 50 ? rects[0].top : (top + bottom) / 2
   const x = right - left > box.width - 30 ? rects[0].left : (left + right) / 2
-  if (top < box.top + 18 || bottom > box.bottom - 24) el.scrollTop += y - box.top - box.height * 0.46
-  if (left < box.left + 10 || right > box.right - 10) el.scrollLeft += x - box.left - box.width * 0.4
+  if (top < box.top + 18 || bottom > box.bottom - 24)
+    el.scrollTop += y - box.top - box.height * 0.46
+  if (left < box.left + 10 || right > box.right - 10)
+    el.scrollLeft += x - box.left - box.width * 0.4
 }
 
 function Panel({
   p,
   original,
   drawings,
+  onSign,
+  onRegion,
   lang,
 }: {
   p: Props
   original: boolean
-  drawings: string[][]
+  drawings: Drawing[]
+  onSign: (s: Sign) => void
+  onRegion: (r: Region) => void
   lang: Lang
 }) {
   const { score, zoom, active, selected, t } = p
@@ -265,7 +340,18 @@ function Panel({
       return
     const id = (e.target as HTMLElement).closest<HTMLElement>('.hit')?.dataset.id
     e.currentTarget.setPointerCapture(e.pointerId)
-    setDrag({ x: e.clientX, y: e.clientY, toX: e.clientX, toY: e.clientY, id, extend: e.shiftKey })
+    const image = original
+      ? ((e.target as HTMLElement).closest('.paper')?.querySelector('img') ?? undefined)
+      : undefined
+    setDrag({
+      image,
+      x: e.clientX,
+      y: e.clientY,
+      toX: e.clientX,
+      toY: e.clientY,
+      id,
+      extend: e.shiftKey,
+    })
   }
   function finish() {
     if (!drag) return
@@ -277,21 +363,28 @@ function Panel({
       )
       return
     }
-    p.onPick(
-      score.notes.filter((n) => {
-        const box = nodes.current.get(n.id)?.getBoundingClientRect()
-        if (!box) return false
-        const x = box.left + box.width / 2,
-          y = box.top + box.height / 2
-        return (
-          x >= Math.min(drag.x, drag.toX) &&
-          x <= Math.max(drag.x, drag.toX) &&
-          y >= Math.min(drag.y, drag.toY) &&
-          y <= Math.max(drag.y, drag.toY)
-        )
-      }),
-      false,
-    )
+    const chosen = score.notes.filter((n) => {
+      const box = nodes.current.get(n.id)?.getBoundingClientRect()
+      if (!box) return false
+      const x = box.left + box.width / 2,
+        y = box.top + box.height / 2
+      return (
+        x >= Math.min(drag.x, drag.toX) &&
+        x <= Math.max(drag.x, drag.toX) &&
+        y >= Math.min(drag.y, drag.toY) &&
+        y <= Math.max(drag.y, drag.toY)
+      )
+    })
+    p.onPick(chosen, false)
+    if (drag.image) {
+      const r = drag.image.getBoundingClientRect()
+      const page = Number(drag.image.closest<HTMLElement>('.page')!.dataset.page)
+      const x = Math.max(0, (Math.min(drag.x, drag.toX) - r.x) / r.width)
+      const y = Math.max(0, (Math.min(drag.y, drag.toY) - r.y) / r.height)
+      const w = Math.min(1, (Math.max(drag.x, drag.toX) - r.x) / r.width) - x
+      const h = Math.min(1, (Math.max(drag.y, drag.toY) - r.y) / r.height) - y
+      if (w * r.width > 5 && h * r.height > 5) onRegion({ page, x, y, w, h })
+    }
   }
   return (
     <div
@@ -313,17 +406,35 @@ function Panel({
     >
       <div className="sheets" style={{ width: zoom + '%' }}>
         {score.pages.map((page, i) => (
-          <div className="page" key={i}>
+          <div className="page" key={i} data-page={i}>
             {score.pages.length > 1 && (
               <div className="page-number">
                 {t.page} {i + 1}
               </div>
             )}
             {original && page.image ? (
-              <Surface image={page.image} notes={page.notes} names={null} lang={lang} t={t} />
+              <Surface
+                score={score}
+                onSign={onSign}
+                image={page.image}
+                notes={page.notes}
+                names={null}
+                lang={lang}
+                t={t}
+              />
             ) : (
-              drawings[i]?.map((markup, j) => (
-                <Surface key={j} markup={markup} notes={page.notes} names={p.names} lang={lang} t={t} />
+              drawings[i]?.pages.map((markup, j) => (
+                <Surface
+                  key={j}
+                  score={score}
+                  meta={drawings[i].meta}
+                  onSign={onSign}
+                  markup={markup}
+                  notes={page.notes}
+                  names={p.names}
+                  lang={lang}
+                  t={t}
+                />
               ))
             )}
           </div>
@@ -345,27 +456,63 @@ function Panel({
 }
 
 export function ScoreView(p: Props & { lang: Lang }) {
-  const [guide, setGuide] = useState<SymbolKind>()
-  useEffect(() => {
+  const [guide, setGuide] = useState<Sign>()
+  const [region, setRegion] = useState<Region>()
+  const root = useRef<HTMLElement>(null)
+  function clear() {
     setGuide(undefined)
-  }, [p.view, p.selected])
+    setRegion(undefined)
+  }
+  function onSign(sign: Sign) {
+    setGuide(sign)
+    setRegion(undefined)
+  }
+  function onRegion(value: Region) {
+    setGuide(undefined)
+    setRegion(value)
+  }
+  const panel = {
+    ...p,
+    onPick: (notes: Note[], extend: boolean) => {
+      clear()
+      p.onPick(notes, extend)
+    },
+  }
+  useEffect(clear, [p.view, p.score, p.t])
   useEffect(() => {
     function escape(e: KeyboardEvent) {
-      if (e.key === 'Escape') setGuide(undefined)
+      if (e.key === 'Escape') clear()
     }
     window.addEventListener('keydown', escape)
     return () => window.removeEventListener('keydown', escape)
   }, [])
-  const [drawings, setDrawings] = useState<string[][]>([])
+  const [drawings, setDrawings] = useState<Drawing[]>([])
+  useLayoutEffect(() => {
+    const el = root.current!
+    const ids = new Set(guide?.ids)
+    const paint = () => {
+      for (const node of el.querySelectorAll<HTMLElement>('.hit,[data-mark]'))
+        node.classList.toggle(
+          'related',
+          !!guide && (node.dataset.mark === guide.id || ids.has(node.dataset.id!)),
+        )
+    }
+    paint()
+    const watcher = new MutationObserver(paint)
+    watcher.observe(el, { subtree: true, childList: true })
+    return () => watcher.disconnect()
+  }, [guide])
   const [error, setError] = useState(false)
   useEffect(() => {
+    setDrawings([])
+    setError(false)
     const worker = new Worker(new URL('../music/engrave.ts', import.meta.url), { type: 'module' })
     worker.onmessage = ({ data }) => {
       if (data.error) setError(true)
       else
         setDrawings((prev) => {
           const pages = prev.slice()
-          pages[data.index] = data.pages
+          pages[data.index] = { pages: data.pages, meta: readSigns(data.mei) }
           return pages
         })
     }
@@ -373,32 +520,83 @@ export function ScoreView(p: Props & { lang: Lang }) {
     p.score.pages.forEach(({ xml }, index) => worker.postMessage({ xml, index, demo: p.demo }))
     return () => worker.terminate()
   }, [p.score, p.demo])
+  function locate(bar: number) {
+    const ids = new Set(p.score.notes.filter((n) => n.bar === bar).map((n) => n.id))
+    for (const panel of root.current!.querySelectorAll<HTMLElement>('.paper-scroll')) {
+      const targets = Array.from(panel.querySelectorAll<HTMLElement>('.hit')).filter((n) =>
+        ids.has(n.dataset.id!),
+      )
+      targets[0]?.scrollIntoView({ block: 'center', inline: 'nearest' })
+      for (const target of targets)
+        target.animate(
+          [
+            { backgroundColor: '#ffb644', outline: '2px solid #b25b10' },
+            { backgroundColor: 'transparent' },
+          ],
+          { duration: 2300 },
+        )
+    }
+  }
   return (
-    <section
-      className={'score-view ' + p.view}
-      onClick={(e) => {
-        const symbol = (e.target as HTMLElement).closest<HTMLElement>('.symbol')
-        if (symbol) setGuide(symbol.dataset.kind as SymbolKind)
-      }}
-    >
-      {guide && (
+    <section ref={root} className={'score-view ' + p.view}>
+      {(guide || region) && !p.chat && (
         <aside className="guide" role="status">
-          <button title={p.t.close} onClick={() => setGuide(undefined)}>
+          <button title={p.t.close} onClick={clear}>
             <X />
           </button>
-          <strong>{p.t.guide[guide][0]}</strong>
-          <p>{p.t.guide[guide][1]}</p>
+          <strong>{guide?.title ?? p.t.signs.area}</strong>
+          <small>
+            {guide
+              ? ' · ' + p.t.bar + ' ' + guide.bar
+              : ' · ' + p.t.page + ' ' + ((region?.page ?? 0) + 1)}
+          </small>
+          {guide && <p>{guide.description}</p>}
+          <button className="ask-sign" onClick={() => p.onChat(true)}>
+            <MessageCircle />
+            {p.t.signs.ask}
+          </button>
         </aside>
       )}
-      {p.view !== 'score' && <Panel p={p} original drawings={drawings} lang={p.lang} />}
+      {p.view !== 'score' && (
+        <Panel
+          onSign={onSign}
+          onRegion={onRegion}
+          p={panel}
+          original
+          drawings={drawings}
+          lang={p.lang}
+        />
+      )}
       {p.view !== 'source' &&
         (error ? (
           <p className="center">{p.t.invalid}</p>
         ) : !drawings[0] ? (
           <p className="center">{p.t.loading}</p>
         ) : (
-          <Panel p={p} original={false} drawings={drawings} lang={p.lang} />
+          <Panel
+            onSign={onSign}
+            onRegion={onRegion}
+            p={panel}
+            original={false}
+            drawings={drawings}
+            lang={p.lang}
+          />
         ))}
+      <Assistant
+        locate={locate}
+        open={p.chat}
+        close={() => p.onChat(false)}
+        review={p.review}
+        title={p.title}
+        score={p.score}
+        t={p.t}
+        lang={p.lang}
+        topic={{
+          sign: guide,
+          region,
+          notes: guide ? p.score.notes.filter((n) => guide.ids.includes(n.id)) : p.selected,
+        }}
+      />
     </section>
   )
 }

@@ -1,3 +1,4 @@
+import type { Action, Status, Request, Answer } from './ai'
 export type ScorePage = { xml: string; image?: string }
 export type Piece = { title: string; pages: ScorePage[] }
 export type Entry = { id: string; title: string; date: number; pageCount: number }
@@ -21,6 +22,12 @@ export type Exercise = {
 export type Activity = { seconds: number; bar: number; date: number }
 export type Journal = { exercises: Exercise[]; playback: Record<string, Activity> }
 export interface Studio {
+  aiStatus(): Promise<Status>
+  onStatus(update: (s: Status) => void): () => void
+  manage(action: Action, id?: string): Promise<void>
+  ask(request: Request): Promise<Answer>
+  stop(id: string): Promise<void>
+  reviewLog(id: string, data?: string): Promise<string>
   journal(): Promise<Journal>
   exercise(item: Exercise, remove: boolean): Promise<Journal>
   record(id: string, seconds: number, bar: number): Promise<void>
