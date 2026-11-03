@@ -107,9 +107,18 @@ test('whole-piece and selection contexts describe actual notes without embedding
   const s = parsePiece({ title: p.title, pages: [...p.pages, ...p.pages] })
   const whole = JSON.parse(context(p.title, s, undefined, 'en'))
   expect(whole.summary).toHaveLength(2)
+  expect(whole.summary[0].pitchRange).toEqual(['C4', 'C4'])
+  for (const request of ['What happens in measure 2?', 'Покажи 2-й такт', 'Що у такті №2?']) {
+    const focused = JSON.parse(context(p.title, s, undefined, 'en', request))
+    expect(focused.requestedBar).toBe(2)
+    expect(focused.detail[0].bar).toBe(2)
+  }
+  expect(JSON.parse(context(p.title, s, undefined, 'en', 'Bar 200?')).requestedBarExists).toBe(
+    false,
+  )
   const excerpt = JSON.parse(context(p.title, s, { notes: [s.notes[1]] }, 'en'))
-  expect(excerpt.detail[0][0]).toBe(2)
-  expect(excerpt.detail[0][4]).toBe('C4')
+  expect(excerpt.detail[0].bar).toBe(2)
+  expect(excerpt.detail[0].pitch).toBe('C4')
   expect(excerpt.scope).toBe('selected passage')
   expect(whole.glossary).toBeUndefined()
   const question = JSON.parse(context(p.title, s, undefined, 'en', 'How do I play F♮ after F♯?'))
@@ -118,4 +127,89 @@ test('whole-piece and selection contexts describe actual notes without embedding
   expect(question.sign).toBeUndefined()
   const uk = JSON.parse(context(p.title, s, undefined, 'en', 'Що означає бекар?'))
   expect(uk.glossary).toEqual([languages.uk.notation.marks.natural])
+})
+
+test('chat explains the same written rhythm with and without a tie or a slur', () => {
+  const make = (join: 'tie' | 'slur' | 'none') => {
+    const n = (duration: number, type: string, end: string) =>
+      '<note><pitch><step>E</step><octave>4</octave></pitch><duration>' +
+      duration +
+      '</duration><voice>1</voice><type>' +
+      type +
+      '</type><staff>1</staff>' +
+      (join === 'none'
+        ? ''
+        : '<notations><' +
+          (join === 'tie' ? 'tied' : 'slur') +
+          ' type="' +
+          end +
+          '"/></notations>') +
+      '</note>'
+    return parsePiece(
+      piece(
+        '<attributes><divisions>2</divisions><key><fifths>-1</fifths></key><clef><sign>G</sign><line>2</line></clef></attributes>' +
+          n(1, 'eighth', 'start') +
+          n(4, 'half', 'stop'),
+      ),
+    )
+  }
+  for (const kind of ['tie', 'slur', 'none'] as const) {
+    const s = make(kind)
+    const c = JSON.parse(context('Test', s, { notes: s.notes }, 'en', '', 61))
+    expect(c.practiceBpm).toBe(61)
+    expect(c.scoreTempo).toBeUndefined()
+    expect(c.firstNote).toMatchObject({ clef: 'G on line 2', keySignatureFifths: -1 })
+    expect(c.playing.keyPresses).toBe(kind === 'tie' ? 1 : 2)
+    expect(c.playing.tieChains).toBe(kind === 'tie' ? 1 : 0)
+    if (kind === 'slur') expect(c.detail[0].slur).toBe('start')
+    if (kind !== 'tie') continue
+    expect(c.playing.ties[0]).toMatchObject({ fullHoldQuarters: 2.5, written: ['eighth', 'half'] })
+    const tail = JSON.parse(context('Test', s, { notes: [s.notes[1]] }, 'en'))
+    const localized = JSON.parse(context('Test', s, { notes: s.notes }, 'en', '', 70, languages.uk))
+    expect(localized.playing.ties[0].written).toEqual(['восьма', 'половинна'])
+    expect(localized.playing.ties[0].action).toContain('2,5 чверті')
+    expect(localized.playing.ties[0].pitch).toBe('E4')
+    expect(tail.playing.keyPresses).toBe(0)
+    expect(tail.playing.ties[0].continuesOutsideSelection).toBe(true)
+    const sign = {
+      id: 't',
+      kind: 'tie',
+      code: 'tie',
+      title: 'Tie',
+      bar: 1,
+      description: 'Hold',
+      ids: s.notes.map((n) => n.id),
+    }
+    expect(JSON.parse(context('Test', s, { notes: s.notes, sign }, 'en')).playing).toEqual(
+      c.playing,
+    )
+  }
+})
+
+test('chords, ties between pages, meter changes and long selections keep their semantics', () => {
+  const start = note('<tied type="start"/>')
+  const end = note('<tied type="stop"/>')
+  const chord = note().replace('<pitch>', '<chord/><pitch>').replace('>C<', '>G<')
+  const pages = [
+    piece(start + chord).pages[0],
+    piece('<attributes><time><beats>6</beats><beat-type>8</beat-type></time></attributes>' + end)
+      .pages[0],
+  ]
+  const s = parsePiece({ title: 'Test', pages })
+  const c = JSON.parse(context('Test', s, { notes: s.notes }, 'en'))
+  expect(c.playing).toMatchObject({
+    keyPresses: 2,
+    distinctStartTimes: 1,
+    simultaneousKeys: [['C4', 'G4']],
+  })
+  expect(c.playing.ties[0]).toMatchObject({ fromBar: 1, toBar: 2, fullHoldQuarters: 2 })
+  expect(JSON.parse(context('Test', s, { notes: [s.notes[2]] }, 'en')).meter).toBe('6/8')
+  const long = parsePiece(piece(note().repeat(100)))
+  const text = context('Test', long, { notes: long.notes }, 'uk')
+  expect(text.length).toBeLessThan(7800)
+  expect(JSON.parse(text)).toMatchObject({
+    truncated: true,
+    selectionSize: 100,
+    playing: { keyPresses: 100 },
+  })
 })

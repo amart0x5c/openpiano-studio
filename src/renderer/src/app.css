@@ -413,22 +413,29 @@ footer {
 .library h1 {
   margin: 0 0 24px;
 }
-.library button {
-  width: 100%;
+.library-entry {
+  display: flex;
+  align-items: center;
   border: 1px solid var(--line);
   background: white;
+  border-radius: 14px;
+  margin-bottom: 10px;
+}
+.library-entry:hover,
+.library-entry:focus-within {
+  border-color: var(--purple);
+}
+.library .open-piece {
+  flex: 1;
+  min-width: 0;
   padding: 15px 20px;
   gap: 19px;
-  margin-bottom: 10px;
   font-size: 16px;
   border-radius: 14px;
   text-align: left;
   color: var(--ink);
 }
-.library button:hover {
-  border-color: var(--purple);
-}
-.library button div {
+.library .open-piece div {
   flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -440,18 +447,56 @@ footer {
   margin-top: 5px;
   font-weight: 550;
 }
-.library button svg:first-child {
+.library .open-piece svg:first-child {
   width: 41px;
   height: 41px;
   background: var(--tint);
   border-radius: 12px;
   color: var(--purple);
 }
-.library button svg.lucide:first-child {
+.library .open-piece svg.lucide:first-child {
   padding: 10px;
 }
 .library p {
   margin-top: 20px;
+}
+.library .remove-piece {
+  margin-right: 14px;
+  padding: 10px;
+  color: var(--muted);
+}
+.library .remove-piece:hover,
+.library .remove-piece:focus-visible {
+  background: #fff0ef;
+  color: #ae3036;
+}
+dialog.delete-piece {
+  width: 465px;
+  overflow-wrap: anywhere;
+}
+.delete-piece h2 {
+  margin: 0 0 15px;
+}
+.delete-piece p {
+  color: var(--muted);
+  line-height: 1.55;
+}
+.delete-piece p[role='alert'] {
+  color: #ae3036;
+}
+.delete-piece footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 24px;
+}
+.delete-piece .confirm-delete {
+  background: #b43340;
+  color: white;
+  padding: 10px 14px;
+}
+.delete-piece .confirm-delete:hover {
+  background: #942335;
 }
 @media (max-height: 750px) {
   header {

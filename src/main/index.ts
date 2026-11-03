@@ -116,6 +116,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('library:exercise', (_, item, remove) => library.exercise(item, remove))
   ipcMain.handle('library:record', (_, id, seconds, bar) => library.record(id, seconds, bar))
   ipcMain.handle('library:list', () => library.list())
+  ipcMain.handle('library:remove', (_, id) => library.remove(id))
   ipcMain.handle('library:save', (_, piece) => library.save(piece))
   ipcMain.handle('library:load', (_, id) => library.load(id))
   ipcMain.handle('recognize', (_, image) => engine.recognize(image))

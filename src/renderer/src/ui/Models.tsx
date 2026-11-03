@@ -213,7 +213,7 @@ export function ModelManager({ t }: { t: Labels }) {
         />
       </label>
       <div className="pack-head">
-        <span>llama.cpp · b13525 {s.device ? ' · ' + s.device : ''}</span>
+        <span>llama.cpp · b13525</span>
         <select
           aria-label={t.local}
           disabled={!!s.progress}
@@ -224,6 +224,18 @@ export function ModelManager({ t }: { t: Labels }) {
           <option value="cpu">{t.cpu}</option>
         </select>
       </div>
+      {s.active && (
+        <p className="device-status" role="status">
+          {s.device ? (
+            <>
+              <strong>{s.device === 'CPU' ? 'CPU' : 'GPU · Vulkan'}</strong>
+              {s.gpuName && ' · ' + s.gpuName}
+            </>
+          ) : (
+            t.idle
+          )}
+        </p>
+      )}
       <div className="folder">
         <div>
           <strong>{t.installedAi}</strong>

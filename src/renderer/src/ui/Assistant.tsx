@@ -1,7 +1,7 @@
-import { useState, useEffect, useContext, useRef } from 'react'
+import { useState, useEffect, useContext, useRef, useMemo } from 'react'
 import { Send, X, RotateCcw, ScanEye, MessageCircle, Square, Settings2 } from 'lucide-react'
 import { Setup, useModels } from './Models'
-import { context, excerpt } from '../music/context'
+import { context, excerpt, playingFacts } from '../music/context'
 import type { Score } from '../music/score'
 import type { Topic } from '../music/signs'
 import type { Strings, Lang } from '../i18n'
@@ -82,6 +82,7 @@ function Report({ r, t, locate }: { r: Review; t: Strings; locate: (bar: number)
   )
 }
 type Props = {
+  bpm: number
   locate: (bar: number) => void
   open: boolean
   close: () => void
@@ -93,7 +94,18 @@ type Props = {
   topic: Topic
 }
 type Message = { role: 'user' | 'assistant'; content: string }
-export function Assistant({ locate, open, close, review, title, score, t, lang, topic }: Props) {
+export function Assistant({
+  bpm,
+  locate,
+  open,
+  close,
+  review,
+  title,
+  score,
+  t,
+  lang,
+  topic,
+}: Props) {
   const a = t.ai,
     s = useModels(),
     setup = useContext(Setup)
@@ -112,6 +124,12 @@ export function Assistant({ locate, open, close, review, title, score, t, lang, 
     (topic.region ? JSON.stringify(topic.region) : topic.notes.map((n) => n.id).join())
   const scope = full || !selected ? undefined : topic
   const region = scope?.region
+  const tie = useMemo(() => {
+    if (!open || !scope || region || !scope.notes.some((n) => n.tieStart || n.tieStop)) return
+    const facts = playingFacts(score, scope.notes, lang, t)
+    if (facts?.tieChains === 1 && facts.ties[0].selectedCount === scope.notes.length)
+      return facts.ties[0]
+  }, [key, full, open, score, lang, t])
   function cancel() {
     if (pending.current) void window.studio.stop(pending.current)
     pending.current = ''
@@ -162,7 +180,7 @@ export function Assistant({ locate, open, close, review, title, score, t, lang, 
         id,
         question: message.content,
         history,
-        context: context(title, score, scope, lang, message.content),
+        context: context(title, score, scope, lang, message.content, bpm, t),
         locale: t.nativeName,
         image: region ? image : undefined,
       })
@@ -192,6 +210,11 @@ export function Assistant({ locate, open, close, review, title, score, t, lang, 
       <div className="assistant-head">
         <MessageCircle />
         <strong>{a.assistant}</strong>
+        {s?.device && (
+          <span className="device-badge" title={[s.device, s.gpuName].filter(Boolean).join(' · ')}>
+            {s.device === 'Vulkan' ? 'GPU' : 'CPU'}
+          </span>
+        )}
         <button title={a.new} onClick={clear}>
           <RotateCcw />
         </button>
@@ -233,12 +256,21 @@ export function Assistant({ locate, open, close, review, title, score, t, lang, 
           <Report t={t} r={review} locate={locate} />
         ) : (
           <>
-            {scope?.sign && (
+            {scope?.sign && (!tie || scope.sign.kind !== 'tie') && (
               <div className="gloss">
                 <strong>
                   {scope.sign.title} · {t.bar} {scope.sign.bar}
                 </strong>
                 <p>{scope.sign.description}</p>
+              </div>
+            )}
+            {tie && (
+              <div className="gloss tie-guide">
+                <strong>
+                  {t.guide.tie[0]} · {t.bar} {tie.fromBar}
+                  {tie.toBar !== tie.fromBar && '–' + tie.toBar}
+                </strong>
+                <p>{tie.action}</p>
               </div>
             )}
             {region && image && <img src={image} alt={t.signs.area} />}

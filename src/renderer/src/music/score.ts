@@ -12,12 +12,17 @@ export type Note = {
   octave: number
   tieStart: boolean
   tieStop: boolean
+  written?: string
+  slur?: string
+  clef?: string
+  fifths?: number
   voice: string
   marks?: string[]
   point?: [number, number]
 }
 export type Bar = {
   number: number
+  meter?: string
   start: number
   length: number
   repeatStart: boolean
@@ -37,6 +42,7 @@ export type Score = {
   bars: Bar[]
   meter: string
   tempo: number
+  sourceTempo?: number
   duration: number
 }
 
@@ -57,6 +63,8 @@ export function parsePiece(piece: Piece): Score {
     meter = ''
   let beats = 4,
     beatType = 4
+  const clefs = new Map<number, string>()
+  const fifths = new Map<number, number>()
   const pages = piece.pages.map((page, pageIndex) => {
     const doc = readXML(page.xml)
     const parts = Array.from(doc.querySelectorAll('score-partwise > part'))
@@ -88,7 +96,10 @@ export function parsePiece(piece: Piece): Score {
           beats = Number(time.querySelector('beats')?.textContent) || 4
           beatType = Number(time.querySelector('beat-type')?.textContent) || 4
         }
-        if (!meter) meter = beats + '/' + beatType
+        if (part === 0) {
+          bar.meter = beats + '/' + beatType
+          if (!meter) meter = bar.meter
+        }
         measure.setAttribute('number', String(bar.number))
         if (measure.querySelector('repeat[direction="forward"]')) bar.repeatStart = true
         const end = measure.querySelector('repeat[direction="backward"]')
@@ -99,6 +110,19 @@ export function parsePiece(piece: Piece): Score {
           if (el.localName === 'attributes') {
             const value = el.querySelector('divisions')?.textContent
             if (value) divisions[part] = Number(value)
+            for (const clef of el.querySelectorAll('clef')) {
+              const staff = parts.length === 1 ? Number(clef.getAttribute('number') || 1) : part + 1
+              const sign = clef.querySelector('sign')?.textContent
+              const line = clef.querySelector('line')?.textContent
+              if (sign && line) clefs.set(staff, sign + ' on line ' + line)
+            }
+            for (const key of el.querySelectorAll('key')) {
+              const count = key.querySelector('fifths')?.textContent
+              if (!count) continue
+              const staff = parts.length === 1 ? Number(key.getAttribute('number')) : part + 1
+              if (!staff) fifths.clear()
+              fifths.set(staff, Number(count))
+            }
             continue
           }
           if (el.localName === 'direction') {
@@ -170,6 +194,13 @@ export function parsePiece(piece: Piece): Score {
           )
             throw Error('Invalid pitch')
           const id = `op-${pageIndex}-${++localId}`
+          const staff =
+            parts.length === 1 ? Number(el.querySelector('staff')?.textContent || 1) : part + 1
+          const type = el.querySelector('type')?.textContent
+          const dots = el.querySelectorAll('dot').length
+          const actual = el.querySelector('actual-notes')?.textContent
+          const normal = el.querySelector('normal-notes')?.textContent
+          const slurs = Array.from(el.querySelectorAll('slur'), (s) => s.getAttribute('type'))
           el.setAttribute('id', id)
           const coord = Array.from(el.childNodes)
             .find((n) => n.nodeType === 8 && n.nodeValue?.includes('imgpos'))
@@ -184,8 +215,15 @@ export function parsePiece(piece: Piece): Score {
             bar: bar.number,
             start: duration + onset,
             length,
-            staff:
-              parts.length === 1 ? Number(el.querySelector('staff')?.textContent || 1) : part + 1,
+            staff,
+            clef: clefs.get(staff),
+            fifths: fifths.get(staff) ?? fifths.get(0),
+            written: type
+              ? (dots ? 'dotted '.repeat(Math.min(3, dots)) : '') +
+                type +
+                (actual && normal ? ' (' + actual + ' in the time of ' + normal + ')' : '')
+              : undefined,
+            slur: slurs.join('+') || undefined,
             voice: el.querySelector('voice')?.textContent || '1',
             tieStart: !!el.querySelector('tie[type="start"],tied[type="start"]'),
             tieStop: !!el.querySelector('tie[type="stop"],tied[type="stop"]'),
@@ -214,6 +252,7 @@ export function parsePiece(piece: Piece): Score {
     bars,
     meter,
     duration,
+    sourceTempo: tempo || undefined,
     tempo: Math.round(Math.min(240, Math.max(25, tempo || 90))),
   }
 }
@@ -226,7 +265,7 @@ export function bounds(selection: Note[]): Span {
   }
 }
 
-export type Attack = { note: Note; at: number; length: number }
+export type Attack = { note: Note; at: number; length: number; continuations?: Note[] }
 export function attacks(notes: Note[], span: Span): Attack[] {
   const open = new Map<string, Attack>()
   const out: Attack[] = []
@@ -240,6 +279,8 @@ export function attacks(notes: Note[], span: Span): Attack[] {
     if (n.tieStop && prev && Math.abs(prev.at + prev.length - from) < 1e-6) {
       a = prev
       a.length = to - a.at
+      a.continuations ??= []
+      a.continuations.push(n)
     } else {
       a = { note: n, at: from, length: to - from }
       out.push(a)

@@ -3,6 +3,38 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { Library } from '../src/main/storage'
 
+test('deleting a managed copy clears its review and progress, not another copy with the same name', async () => {
+  await mkdir('.studio', { recursive: true })
+  const root = await mkdtemp(resolve('.studio/remove-test-'))
+  try {
+    const book = new Library(root)
+    const piece = { title: 'Study', pages: [{ xml: '<score-partwise/>' }] }
+    const a = await book.save(piece)
+    const b = await book.save(piece)
+    const practice = { pieceId: a.id, first: 1, last: 2, tempo: 80, staff: 1 as const }
+    await book.reviewLog(a.id, '{}')
+    await book.exercise(practice, false)
+    await book.record(b.id, 9, 1)
+    await Promise.all([book.record(a.id, 3, 1), book.remove(a.id), book.record(a.id, 2, 2)])
+    const reopened = new Library(root)
+    expect(await reopened.list()).toEqual([b])
+    expect(await reopened.reviewLog(a.id)).toBe('')
+    await expect(reopened.load(a.id)).rejects.toThrow()
+    const progress = await reopened.journal()
+    expect(progress.exercises).toEqual([])
+    expect(Object.keys(progress.playback)).toEqual([b.id])
+    expect(progress.playback[b.id].seconds).toBe(9)
+    await expect(book.remove('demo')).rejects.toThrow()
+    await expect(book.remove('../' + b.id)).rejects.toThrow()
+    await writeFile(join(root, 'Data/Library', b.id, 'notes.txt'), 'keep')
+    await expect(book.remove(b.id)).rejects.toThrow()
+    expect(await book.load(b.id)).toEqual(piece)
+    expect(await book.journal()).toEqual(progress)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('switching workspace preserves both libraries and survives a restart', async () => {
   await mkdir('.studio', { recursive: true })
   const root = await mkdtemp(resolve('.studio/library-test-'))

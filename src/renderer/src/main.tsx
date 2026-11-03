@@ -14,6 +14,7 @@ import {
   ChartNoAxesColumn,
   PanelLeftClose,
   PanelLeftOpen,
+  Trash2,
 } from 'lucide-react'
 import { Settings, loadPreferences, type Configure } from './ui/Settings'
 import { Activity } from './ui/Activity'
@@ -31,7 +32,7 @@ import xml from '../../../docs/research/reference.musicxml?raw'
 import image from '../../../docs/research/piano.png'
 
 const demoPiece = { title: 'First Light', pages: [{ xml, image }] }
-type DialogKind = 'welcome' | 'import' | null
+type DialogKind = 'welcome' | 'import' | 'delete-piece' | null
 
 function Mark() {
   return (
@@ -78,6 +79,8 @@ function App({ initial }: { initial: StudioInfo }) {
   const [modal, show] = useState<DialogKind>(localStorage.ready ? null : 'welcome')
   const dialog = useRef<HTMLDialogElement>(null)
   const [entries, setEntries] = useState<Entry[]>([])
+  const [removing, setRemoving] = useState<Entry>()
+  const [deleting, setDeleting] = useState(false)
   const [focus, setFocus] = useState(false)
   const [piece, setPiece] = useState<Piece>(demoPiece)
   const [current, setCurrent] = useState(0)
@@ -137,6 +140,7 @@ function App({ initial }: { initial: StudioInfo }) {
   function close() {
     if (modal === 'welcome') localStorage.ready = '1'
     show(null)
+    setRemoving(undefined)
     setFiles([])
     setError('')
   }
@@ -161,6 +165,23 @@ function App({ initial }: { initial: StudioInfo }) {
       open(next, id, exercise)
     } catch {
       setError(t.noScore)
+    }
+  }
+  async function deletePiece() {
+    if (!removing || deleting) return
+    setDeleting(true)
+    try {
+      const id = removing.id
+      setJournal(await window.studio.removePiece(id))
+      setEntries((items) => items.filter((e) => e.id !== id))
+      if (id === pieceId) {
+        open(demoPiece, 'demo')
+        go('library')
+      } else close()
+    } catch {
+      setError(t.deleteFailed)
+    } finally {
+      setDeleting(false)
     }
   }
   async function saveExercise(item: Exercise, remove = false) {
@@ -295,23 +316,39 @@ function App({ initial }: { initial: StudioInfo }) {
             <main className="library page-content">
               <h1>{t.library}</h1>
               {[{ id: 'demo', title: t.demo, date: 0, pageCount: 1 }, ...entries].map((e) => (
-                <button key={e.id} onClick={() => reopen(e.id)}>
-                  {e.id === 'demo' ? <Mark /> : <Music2 />}
-                  <div>
-                    {e.title}
-                    <small>
-                      {e.id === 'demo'
-                        ? t.example
-                        : new Date(e.date).toLocaleDateString(lang) +
-                          ' · ' +
-                          e.pageCount +
-                          ' ' +
-                          t.pages}
-                    </small>
-                  </div>
-                  {pieceId === e.id && <span className="tag">{t.resume}</span>}
-                  <ChevronRight />
-                </button>
+                <div className="library-entry" key={e.id}>
+                  <button className="open-piece" onClick={() => reopen(e.id)}>
+                    {e.id === 'demo' ? <Mark /> : <Music2 />}
+                    <div>
+                      {e.title}
+                      <small>
+                        {e.id === 'demo'
+                          ? t.example
+                          : new Date(e.date).toLocaleDateString(lang) +
+                            ' · ' +
+                            e.pageCount +
+                            ' ' +
+                            t.pages}
+                      </small>
+                    </div>
+                    {pieceId === e.id && <span className="tag">{t.resume}</span>}
+                    <ChevronRight />
+                  </button>
+                  {e.id !== 'demo' && (
+                    <button
+                      className="remove-piece"
+                      title={t.deletePiece}
+                      aria-label={t.deletePiece + ' · ' + e.title}
+                      onClick={() => {
+                        setError('')
+                        setRemoving(e)
+                        show('delete-piece')
+                      }}
+                    >
+                      <Trash2 />
+                    </button>
+                  )}
+                </div>
               ))}
               {!entries.length && <p>{t.empty}</p>}
             </main>
@@ -341,13 +378,29 @@ function App({ initial }: { initial: StudioInfo }) {
           aria-labelledby="dialog-heading"
           onCancel={(e) => {
             e.preventDefault()
-            if (modal !== 'welcome') close()
+            if (modal !== 'welcome' && !deleting) close()
           }}
         >
-          {modal !== 'welcome' && (
+          {modal !== 'welcome' && modal !== 'delete-piece' && (
             <button className="close" title={t.close} onClick={close}>
               <X />
             </button>
+          )}
+          {modal === 'delete-piece' && removing && (
+            <>
+              <h2 id="dialog-heading">{t.deleteTitle}</h2>
+              <strong>{removing.title}</strong>
+              <p>{t.deleteHint}</p>
+              {error && <p role="alert">{error}</p>}
+              <footer>
+                <button className="chip" disabled={deleting} onClick={close}>
+                  {t.cancel}
+                </button>
+                <button className="confirm-delete" disabled={deleting} onClick={deletePiece}>
+                  <Trash2 /> {t.deletePiece}
+                </button>
+              </footer>
+            </>
           )}
           {modal === 'import' && (
             <Import t={t} available={info.engine} open={open} close={close} dropped={files} />

@@ -33,6 +33,7 @@ export interface Studio {
   record(id: string, seconds: number, bar: number): Promise<void>
   info(): Promise<StudioInfo>
   list(): Promise<Entry[]>
+  removePiece(id: string): Promise<Journal>
   load(id: string): Promise<Piece>
   save(piece: Piece): Promise<Entry>
   recognize(image: string): Promise<string>

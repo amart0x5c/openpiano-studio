@@ -10,6 +10,7 @@ import { label, type Lang, type Strings } from '../i18n'
 
 export type View = 'score' | 'source' | 'both'
 type Props = {
+  bpm: number
   chat: boolean
   onChat: (open: boolean) => void
   review: Review
@@ -583,6 +584,7 @@ export function ScoreView(p: Props & { lang: Lang }) {
           />
         ))}
       <Assistant
+        bpm={p.bpm}
         locate={locate}
         open={p.chat}
         close={() => p.onChat(false)}

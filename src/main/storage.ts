@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync, existsSync } from 'node:fs'
-import { readFile, writeFile, readdir, mkdir, rename } from 'node:fs/promises'
+import { readFile, writeFile, readdir, mkdir, rename, lstat, rm } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { isAbsolute, join, resolve } from 'node:path'
 import type { Entry, Piece, Journal, Exercise } from '../shared/studio'
@@ -30,6 +30,15 @@ export class Library {
 
   private writes: Promise<void> = Promise.resolve()
 
+  private enqueue<T>(operation: () => Promise<T>) {
+    const task = this.writes.then(operation)
+    this.writes = task.then(
+      () => {},
+      () => {},
+    )
+    return task
+  }
+
   private async readJournal(path: string): Promise<Journal> {
     try {
       const data = JSON.parse(await readFile(path, 'utf8'))
@@ -50,22 +59,24 @@ export class Library {
 
   // Serialize playback checkpoints and exercise edits. Bind each write to the
   // workspace in use when it was requested, even if the user switches folders.
-  private update(mutate: (j: Journal) => void) {
-    const dir = join(this.directory, 'Progress')
-    const task = this.writes.then(async () => {
-      const path = join(dir, 'practice.json')
-      const data = await this.readJournal(path)
+  private async writeJournal(dir: string, data: Journal) {
+    const path = join(dir, 'practice.json')
+    await mkdir(dir, { recursive: true })
+    await writeFile(path + '.new', JSON.stringify(data), 'utf8')
+    await rename(path + '.new', path)
+  }
+
+  private update(id: string, mutate: (j: Journal) => void) {
+    const root = this.directory
+    return this.enqueue(async () => {
+      const dir = join(root, 'Progress')
+      const data = await this.readJournal(join(dir, 'practice.json'))
+      // A final playback checkpoint may arrive after the piece was removed.
+      if (id !== 'demo' && !existsSync(join(root, 'Library', id, 'entry.json'))) return data
       mutate(data)
-      await mkdir(dir, { recursive: true })
-      await writeFile(path + '.new', JSON.stringify(data), 'utf8')
-      await rename(path + '.new', path)
+      await this.writeJournal(dir, data)
       return data
     })
-    this.writes = task.then(
-      () => {},
-      () => {},
-    )
-    return task
   }
 
   async record(id: string, seconds: number, bar: number) {
@@ -77,7 +88,7 @@ export class Library {
       bar < 1
     )
       throw Error('Invalid activity')
-    await this.update((data) => {
+    await this.update(id, (data) => {
       data.playback[id] = {
         seconds: (data.playback[id]?.seconds ?? 0) + seconds,
         bar,
@@ -98,7 +109,7 @@ export class Library {
       ![0, 1, 2].includes(staff)
     )
       throw Error('Invalid exercise')
-    return this.update((data) => {
+    return this.update(pieceId, (data) => {
       data.exercises = data.exercises.filter(
         (x) =>
           x.pieceId !== pieceId ||
@@ -126,18 +137,53 @@ export class Library {
     return entries.sort((a, b) => b.date - a.date)
   }
 
+  async remove(id: string) {
+    if (!isId(id)) throw Error('Invalid library entry')
+    const library = join(this.directory, 'Library')
+    const progress = join(this.directory, 'Progress')
+    const folder = join(library, id)
+    return this.enqueue(async () => {
+      // Only remove a managed copy. Reject junctions and unexpected user files.
+      if (!(await lstat(library)).isDirectory() || !(await lstat(folder)).isDirectory())
+        throw Error('Unexpected library path')
+      const files = await readdir(folder, { withFileTypes: true })
+      const known = ['entry.json', 'score.json', 'review.json', 'review.json.new']
+      if (files.some((file) => !file.isFile() || !known.includes(file.name)))
+        throw Error('Unexpected files in library entry')
+      const entry = JSON.parse(await readFile(join(folder, 'entry.json'), 'utf8'))
+      if (entry.id !== id) throw Error('Mismatched library entry')
+      const journal = await this.readJournal(join(progress, 'practice.json'))
+      const next = {
+        ...journal,
+        playback: { ...journal.playback },
+        exercises: journal.exercises.filter((item) => item.pieceId !== id),
+      }
+      delete next.playback[id]
+      const changed = !!journal.playback[id] || next.exercises.length !== journal.exercises.length
+      const pending = join(library, id + '.' + randomUUID() + '.deleting')
+      await rename(folder, pending)
+      try {
+        if (changed) await this.writeJournal(progress, next)
+        await rm(pending, { recursive: true, maxRetries: 3 })
+      } catch (error) {
+        await rename(pending, folder)
+        if (changed) await this.writeJournal(progress, journal)
+        throw error
+      }
+      return next
+    })
+  }
+
   // Keep review decisions beside the source. Never rewrite the imported score.
   async reviewLog(id: string, data?: string) {
     if (!isId(id)) throw Error('Invalid library entry')
     const path = join(this.directory, 'Library', id, 'review.json')
     if (data === undefined) return existsSync(path) ? readFile(path, 'utf8') : ''
     if (typeof data !== 'string' || data.length > 2_000_000) throw Error('Invalid review')
-    const task = this.writes.then(async () => {
+    await this.enqueue(async () => {
       await writeFile(path + '.new', data, 'utf8')
       await rename(path + '.new', path)
     })
-    this.writes = task.catch(() => {})
-    await task
     return data
   }
 

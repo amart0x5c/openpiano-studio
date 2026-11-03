@@ -34,6 +34,7 @@ try {
   await click('[data-code=bass]')
   assert.notEqual(await find('.guide strong').textContent(), treble)
   await click('.ask-sign')
+  assert.equal(await find('.assistant-head strong').innerText(), 'AI асистент')
   assert.equal(await find('textarea').getAttribute('placeholder'), 'Постав запитання…')
   await find('.assistant textarea').fill('What is this?')
   await click('.messages button')
@@ -89,12 +90,22 @@ try {
   if (real) {
     await click('.assistant form button')
     await find('.messages [role=status]').waitFor()
-    assert.equal(await find('.messages [role=status]').textContent(), 'Асистент готує відповідь…')
+    assert.equal(
+      await find('.messages [role=status]').textContent(),
+      'AI асистент готує відповідь…',
+    )
     await find('.messages .reply, .messages [role=alert]').first().waitFor({ timeout: 250000 })
     const answer = await find('.messages .reply').first().textContent()
     console.log('Sign answer', answer.slice(0, 410))
     assert.ok(answer.length > 15)
     assert.match(answer, /accent|staccato/i)
+    const status = await w.evaluate(() => window.studio.aiStatus())
+    assert.ok(['Vulkan', 'CPU'].includes(status.device))
+    assert.equal(
+      await find('.device-badge').innerText(),
+      status.device === 'Vulkan' ? 'GPU' : 'CPU',
+    )
+    console.log('Inference device', status.device, status.gpuName)
     await capture('ai-answer')
     await find('textarea').fill('What if I play it slowly?')
     await click('.assistant form button')
@@ -128,6 +139,7 @@ try {
     assert.equal(await find('.report [role=alert]').count(), 0)
     await w.evaluate(() => window.studio.manage('use', 'ministral'))
     assert.equal((await w.evaluate(() => window.studio.aiStatus())).active, 'ministral')
+    assert.equal((await w.evaluate(() => window.studio.aiStatus())).device, undefined)
     const second = await w.evaluate(
       (image) =>
         window.studio.ask({
@@ -142,6 +154,21 @@ try {
     )
     console.log('Second model', second.error || second.text.slice(0, 300))
     assert.ok(second.text.length > 5)
+    await w.evaluate(() => window.studio.manage('cpu'))
+    assert.equal((await w.evaluate(() => window.studio.aiStatus())).device, undefined)
+    const cpu = await w.evaluate(() =>
+      window.studio.ask({
+        id: 'cpu',
+        mode: 'chat',
+        question: 'What is p? In two words.',
+        context: 'Dynamics',
+        locale: 'English',
+      }),
+    )
+    assert.ok(cpu.text)
+    assert.equal((await w.evaluate(() => window.studio.aiStatus())).device, 'CPU')
+    await w.evaluate(() => window.studio.manage('disable'))
+    assert.equal((await w.evaluate(() => window.studio.aiStatus())).device, undefined)
   } else {
     await click('.assistant-head button:last-child')
     const image =
@@ -158,12 +185,28 @@ try {
     await click('.assistant-toggle')
     await click('.scope button:last-child')
     await find('.report .review-scope').waitFor()
-    assert.equal(await find('.report > p').innerText(), 'Асистент не знайшов пропущених позначень.')
+    assert.equal(
+      await find('.report > p').innerText(),
+      'AI асистент не знайшов пропущених позначень.',
+    )
     assert.equal(await find('.review-scope p').first().isVisible(), false)
     await click('.review-scope summary')
     assert.match(await find('.review-scope').innerText(), /Висоту й тривалість/)
     await find('.hit').first().waitFor()
     await capture('ai-review')
+    await click('.assistant-head button:last-child')
+    const tiedXml = xml.replace(
+      /<note>.*?<\/note><note>.*?<\/note>/,
+      '<note><pitch><step>E</step><octave>4</octave></pitch><duration>2</duration><tie type="start"/><voice>1</voice><type>quarter</type><staff>1</staff><notations><tied type="start"/></notations></note>' +
+        '<note><pitch><step>E</step><octave>4</octave></pitch><duration>2</duration><tie type="stop"/><voice>1</voice><type>quarter</type><staff>1</staff><notations><tied type="stop"/></notations></note>',
+    )
+    await w.evaluate((xml) => window.studio.save({ title: 'Held note', pages: [{ xml }] }), tiedXml)
+    await click('[data-nav=library]')
+    await click('.library button:has-text("Held note")')
+    await click('[data-kind=tie]')
+    await click('.ask-sign')
+    assert.match(await find('.tie-guide').innerText(), /один раз.*2 чверті/s)
+    await capture('ai-tie')
   }
   assert.deepEqual(errors, [])
   console.log('Assistant test passed')

@@ -1,6 +1,6 @@
-import type { Score, Note } from './score'
+import { attacks, type Score, type Note } from './score'
 import type { Topic, Region } from './signs'
-import { label, languages, type Lang } from '../i18n'
+import { label, languages, type Lang, type Strings } from '../i18n'
 
 export function signature(score: Score, page: number) {
   const doc = new DOMParser().parseFromString(score.pages[page].xml, 'application/xml')
@@ -42,48 +42,149 @@ function glossary(question: string, selected?: string) {
   return entries.size ? [...entries.values()].slice(0, 3) : undefined
 }
 
+const rounded = (value: number) => +value.toFixed(4)
+function mentionedBar(question: string) {
+  for (const { ai } of Object.values(languages)) {
+    const match = ai.barReference.exec(question)
+    if (match) return Number(match[1] || match[2])
+  }
+}
+
+function pitchRange(notes: Note[], format: (n: Note) => string) {
+  if (!notes.length) return
+  let low = notes[0],
+    high = notes[0]
+  for (const note of notes) {
+    if (note.midi < low.midi) low = note
+    if (note.midi > high.midi) high = note
+  }
+  return [format(low), format(high)]
+}
+
+const writtenValues: Record<number, string> = {
+  4: 'whole',
+  3: 'dotted half',
+  2: 'half',
+  1.5: 'dotted quarter',
+  1: 'quarter',
+  0.75: 'dotted eighth',
+  0.5: 'eighth',
+  0.25: '16th',
+  0.125: '32nd',
+}
+function written(n: Note, t: Strings) {
+  const type = n.written ?? writtenValues[n.length]
+  const names = t.ai.writtenNames
+  return type && Object.hasOwn(names, type) ? names[type as keyof typeof names] : type
+}
+
+function holdText(quarters: number, t: Strings) {
+  const locale = t === languages.uk ? 'uk' : 'en'
+  const plural = new Intl.PluralRules(locale).select(quarters)
+  const index = plural === 'one' ? 0 : plural === 'many' ? 2 : 1
+  return quarters.toLocaleString(locale, { maximumFractionDigits: 4 }) + ' ' + t.ai.units[index]
+}
+
+// Match attacks across the entire piece before intersecting with the selection.
+// A selection starting on a tie continuation must not invent a new key press.
+export function playingFacts(score: Score, notes: Note[], lang: Lang, t: Strings) {
+  if (!notes.length) return
+  const format = (n: Note) => label(n, lang) + n.octave
+  const selected = new Set(notes.map((n) => n.id))
+  const starts = new Map<number, Map<number, string>>()
+  const ties = []
+  let keyPresses = 0
+  for (const attack of attacks(score.notes, { start: 0, end: score.duration })) {
+    const { note, continuations } = attack
+    const beginsHere = selected.has(note.id)
+    if (beginsHere) {
+      const pitches = starts.get(note.start) ?? new Map<number, string>()
+      if (!pitches.has(note.midi)) keyPresses++
+      pitches.set(note.midi, format(note))
+      starts.set(note.start, pitches)
+    }
+    if (!continuations || !(beginsHere || continuations.some((n) => selected.has(n.id)))) continue
+    const chain = [note, ...continuations]
+    ties.push({
+      pitch: format(note),
+      fromBar: note.bar,
+      toBar: chain.at(-1)!.bar,
+      written: chain.slice(0, 8).map((n) => written(n, t)?.slice(0, 48)),
+      notesInChain: chain.length,
+      selectedCount: chain.filter((n) => selected.has(n.id)).length,
+      fullHoldQuarters: rounded(attack.length),
+      action:
+        (beginsHere ? t.ai.startTie : t.ai.continueTie).replace('{pitch}', format(note)) +
+        ' ' +
+        t.ai.tieDuration +
+        ' — ' +
+        holdText(attack.length, t) +
+        '.',
+      continuesOutsideSelection: chain.some((n) => !selected.has(n.id)),
+    })
+  }
+  return {
+    keyPresses,
+    distinctStartTimes: starts.size,
+    simultaneousKeys: [...starts.values()]
+      .filter((group) => group.size > 1)
+      .slice(0, 4)
+      .map((group) => [...group.values()].slice(0, 12)),
+    tieChains: ties.length,
+    ties: ties.slice(0, 6),
+  }
+}
+
 export function context(
   title: string,
   score: Score,
   topic: Topic | undefined,
   lang: Lang,
   question = '',
+  bpm = score.tempo,
+  t: Strings = languages[lang],
 ) {
   const format = (n: Note) => label(n, lang) + n.octave
-  const pages = score.pages.map((p, i) => [i + 1, p.notes[0]?.bar, p.notes.at(-1)?.bar])
-  const notes = topic?.notes ?? []
-  const at = topic?.sign?.bar ?? notes[0]?.bar
-  const detail = notes
-    .slice(0, 72)
-    .map((n) => [
-      n.bar,
-      n.staff,
-      n.voice,
-      +(n.start - score.bars[n.bar - 1].start).toFixed(3),
-      format(n),
-      n.length,
-      n.marks?.join('+'),
-    ])
+  const sign = topic?.sign
+  // The learner can ask about a specific bar in whole-piece mode without
+  // selecting it first. An explicit selection always has priority.
+  const requested = topic ? undefined : mentionedBar(question)
+  const notes = topic
+    ? [...topic.notes].sort((a, b) => a.start - b.start || a.midi - b.midi)
+    : requested !== undefined
+      ? score.notes.filter((n) => n.bar === requested)
+      : []
+  const at = sign?.bar ?? notes[0]?.bar ?? requested
+  const first = notes[0]
+  const detail = notes.slice(0, 24).map((n) => ({
+    bar: n.bar,
+    staff: n.staff,
+    voice: n.voice.slice(0, 16),
+    offsetQuarters: rounded(n.start - score.bars[n.bar - 1].start),
+    pitch: format(n),
+    written: written(n, t)?.slice(0, 72),
+    quarters: rounded(n.length),
+    tie: n.tieStop ? (n.tieStart ? 'continue' : 'stop') : n.tieStart ? 'start' : undefined,
+    slur: n.slur?.slice(0, 32),
+    marks: n.marks?.length ? n.marks.slice(0, 6).map((mark) => mark.slice(0, 32)) : undefined,
+  }))
   const nearby = at
     ? score.notes
-        .filter((n) => Math.abs(n.bar - at) <= 1)
-        .slice(0, 70)
-        .map((n) => n.bar + '@' + n.staff + ' ' + format(n))
-        .join(', ')
-    : ''
-  const summary = score.pages.map((p, i) => {
-    const pitches = p.notes.map((n) => n.midi)
-    const [, , last] = pages[i]
-    return {
-      page: i + 1,
-      lastBar: last,
-      notes: p.notes.length,
-      midiRange: pitches.length ? [Math.min(...pitches), Math.max(...pitches)] : [],
-      symbols: signature(score, i).slice(0, Math.max(100, Math.floor(2600 / pages.length))),
-    }
-  })
-  const sign = topic?.sign
-  return JSON.stringify({
+        .filter((n) => Math.abs(n.bar - at) <= 1 && !notes.includes(n))
+        .slice(0, 16)
+        .map((n) => [n.bar, n.staff, format(n)])
+    : undefined
+  const summary = topic
+    ? undefined
+    : score.pages.slice(0, 20).map((p, i) => ({
+        page: i + 1,
+        firstBar: p.notes[0]?.bar,
+        lastBar: p.notes.at(-1)?.bar,
+        pitchRange: pitchRange(p.notes, format),
+        notes: p.notes.length,
+        symbols: signature(score, i).slice(0, Math.min(800, Math.floor(2400 / score.pages.length))),
+      }))
+  const data = {
     title: title.slice(0, 140),
     scope: sign
       ? 'mark'
@@ -92,20 +193,50 @@ export function context(
         : topic
           ? 'selected passage'
           : 'whole piece',
-    noteNames: lang === 'uk' ? 'Ukrainian fixed do' : 'English letter names',
-    meter: score.meter,
-    initialBpm: score.tempo,
-    bars: score.bars.length,
-    sign: sign && { bar: sign.bar, name: sign.title, guide: sign.description },
-    glossary: glossary(question, sign?.code),
+    source: score.pages.some((p) => p.image) ? 'score with page images' : 'MusicXML',
     imagePage: topic?.region && topic.region.page + 1,
+    noteNames: lang === 'uk' ? 'Ukrainian fixed do' : 'English letter names',
+    meter: at ? (score.bars[at - 1]?.meter ?? score.meter) : score.meter,
+    scoreTempo: score.sourceTempo,
+    practiceBpm: bpm,
+    bars: score.bars.length,
+    pages: score.pages.length,
+    requestedBar: requested,
+    requestedBarExists: requested === undefined ? undefined : !!score.bars[requested - 1],
+    sign: sign && {
+      bar: sign.bar,
+      kind: sign.kind,
+      name: sign.title.slice(0, 120),
+      guide: sign.description.slice(0, 460),
+    },
+    glossary: glossary(question, sign?.code),
     selectionSize: notes.length,
-    columns: 'bar, staff, voice, quarter offset, note, duration in quarters, articulation',
+    playing: playingFacts(score, notes, lang, t),
+    firstNote: first && {
+      clef: first.clef?.slice(0, 45),
+      keySignatureFifths: first.fifths,
+      dynamic: score.directions
+        .findLast((d) => d.kind === 'dynamic' && d.at <= first.start)
+        ?.value.slice(0, 24),
+    },
     detail,
-    nearby,
+    otherNotesByBarStaffPitch: nearby,
     summary,
-    examples: topic ? undefined : score.notes.slice(0, 24).map((n) => [n.bar, format(n), n.length]),
-  })
+    truncated: notes.length > detail.length || (!topic && score.pages.length > 20),
+  }
+  // Keep valid JSON within the chat budget. Drop examples before selected facts.
+  let result = JSON.stringify(data)
+  while (result.length > 7500) {
+    data.truncated = true
+    if (summary?.length) summary.pop()
+    else if (nearby?.length) nearby.length = 0
+    else if (detail.length > 1) detail.pop()
+    else if (data.playing?.ties.length) data.playing.ties.pop()
+    else if (data.glossary?.length) data.glossary.pop()
+    else break
+    result = JSON.stringify(data)
+  }
+  return result
 }
 export async function excerpt(source: string, r?: Region) {
   const img = new Image()

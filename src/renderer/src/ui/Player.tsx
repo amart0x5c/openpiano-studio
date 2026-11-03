@@ -444,6 +444,7 @@ export function Player({
         </div>
       )}
       <ScoreView
+        bpm={bpm}
         {...{ score, zoom, view, lang, playing, active, selected, t, demo }}
         chat={chat}
         onChat={onChat}

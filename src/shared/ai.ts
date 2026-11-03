@@ -36,7 +36,8 @@ export type Status = {
   files: Record<string, { size: number; valid: boolean; partial: number }>
   progress?: { id: string; phase: 'downloading' | 'checking'; bytes: number; total: number }
   error?: 'downloadFailed' | 'noSpace' | 'invalidFiles' | 'fileError'
-  device?: string
+  device?: 'CPU' | 'Vulkan'
+  gpuName?: string
 }
 export type Request = {
   id: string
