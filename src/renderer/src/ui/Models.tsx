@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import { FolderOpen, Download, Check, Copy, Cpu, X, Trash2 } from 'lucide-react'
 import { models, url, type Status, type Model, type Action } from '../../../shared/ai'
+import { estimate, GiB, type Fit } from '../../../shared/resources'
 import type { Strings } from '../i18n'
 
 export const Setup = createContext(() => {})
@@ -23,13 +24,93 @@ export function useModels() {
   }, [])
   return state
 }
-const bytes = (n: number) => (n >= 1e9 ? (n / 1e9).toFixed(2) + ' GB' : Math.round(n / 1e6) + ' MB')
+const bytes = (n: number, t: Labels) =>
+  n >= GiB
+    ? (n / GiB).toLocaleString(t.resources.locale, { maximumFractionDigits: 2 }) +
+      ' ' +
+      t.resources.gib
+    : Math.round(n / 1024 ** 2) + ' ' + t.resources.mib
 const total = (m: Model) => m.files.reduce((n, f) => n + f.bytes, 0)
 function installed(m: Model, s: Status) {
   return m.files.every((f) => s.files[f.filename]?.size === f.bytes)
 }
 const run = (action: Action, id?: string) => void window.studio.manage(action, id)
 type Labels = Strings['ai']
+function Requirements({
+  model,
+  s,
+  t,
+  compact = false,
+}: {
+  model: Model
+  s: Status
+  t: Labels
+  compact?: boolean
+}) {
+  const fit = estimate(model, s)
+  const { gpu, ram, disk } = s.resources
+  const labels = t.resources
+  const amount = (n: number) =>
+    (n / GiB).toLocaleString(labels.locale, { maximumFractionDigits: 2 })
+  const row = (
+    name: string,
+    need: number,
+    free: number | undefined,
+    state: Fit,
+    extra?: string,
+  ) => (
+    <div data-fit={state}>
+      <span>{name}</span>
+      <span>
+        {need > 0 && need < GiB / 100 ? '<' + amount(GiB / 100) : amount(need)} /{' '}
+        {free === undefined ? '—' : amount(free)}
+      </span>
+      <b>{extra ?? labels[state]}</b>
+    </div>
+  )
+  const info = (
+    <div className="requirements">
+      <div className="resource-title">{labels.amounts}</div>
+      {row(labels.ram, fit.ram, ram, fit.ramFit)}
+      {!s.cpu &&
+        row(
+          labels.vram,
+          fit.vram,
+          gpu?.free,
+          fit.gpuFit,
+          gpu?.shared
+            ? labels.sharedRam
+            : gpu === null
+              ? labels.noGpu
+              : fit.gpuFit === 'limited'
+                ? labels.partial
+                : undefined,
+        )}
+      {row(labels.disk, fit.bytes, disk, fit.diskFit)}
+    </div>
+  )
+  const mode = labels[fit.mode]
+  if (compact)
+    return (
+      <details
+        className="first-fit"
+        key={model.id}
+        open={fit.ramFit === 'low' || fit.diskFit === 'low'}
+      >
+        <summary>
+          {fit.diskFit === 'low' ? labels.noSpace : fit.ramFit !== 'ok' ? labels.lowRam : mode} ·{' '}
+          {labels.details}
+        </summary>
+        {info}
+      </details>
+    )
+  return (
+    <div className="pack-fit">
+      <strong>{mode}</strong>
+      {info}
+    </div>
+  )
+}
 function Transfer({ s, t }: { s: Status; t: Labels }) {
   const job = s.progress
   if (!job)
@@ -41,7 +122,7 @@ function Transfer({ s, t }: { s: Status; t: Labels }) {
   return (
     <div className="transfer" role="status">
       <div>
-        {t[job.phase]} · {bytes(job.bytes)} / {bytes(job.total)}
+        {t[job.phase]} · {bytes(job.bytes, t)} / {bytes(job.total, t)}
         <button title={t.cancel} onClick={() => run('cancel')}>
           <X />
         </button>
@@ -54,7 +135,7 @@ export function FirstModel({ t, close }: { t: Labels; close: () => void }) {
   const state = useModels(),
     [choice, setChoice] = useState('')
   if (!state?.runtime) return null
-  const current = choice || state.recommended
+  const current = choice || state.recommended || 'ministral'
   const model = models.find((m) => m.id === current)!
   return (
     <section className="first-ai">
@@ -63,13 +144,15 @@ export function FirstModel({ t, close }: { t: Labels; close: () => void }) {
       <select value={current} onChange={(e) => setChoice(e.target.value)} aria-label={t.local}>
         {models.map((m) => (
           <option key={m.id} value={m.id}>
-            {m.name} · {bytes(total(m))}
+            {m.name} · {bytes(total(m), t)}
             {m.id === state.recommended ? ' · ' + t.recommend : ''}
           </option>
         ))}
       </select>
+      <Requirements model={model} s={state} t={t} compact />
       <button
         className="start-model"
+        disabled={estimate(model, state).diskFit === 'low'}
         onClick={() => {
           run(installed(model, state) ? 'use' : 'download', current)
           close()
@@ -107,7 +190,7 @@ function Pack({ model: m, s, t }: { model: Model; s: Status; t: Labels }) {
         ) : null}
       </div>
       <p>
-        {bytes(total(m))} · {t.installed} {bytes(present)} ·{' '}
+        {bytes(total(m), t)} · {t.installed} {bytes(present, t)} ·{' '}
         {outdated
           ? t.old
           : ready
@@ -118,11 +201,12 @@ function Pack({ model: m, s, t }: { model: Model; s: Status; t: Labels }) {
                 ? t.part
                 : t.missing}
       </p>
+      <Requirements model={m} s={s} t={t} />
       <div className="pack-actions">
         {!active && s.runtime && (
           <button
             className="primary"
-            disabled={busy}
+            disabled={busy || (!local && estimate(m, s).diskFit === 'low')}
             onClick={() => run(local ? 'use' : 'download', m.id)}
           >
             {local ? <Check /> : <Download />}
@@ -169,9 +253,9 @@ function Pack({ model: m, s, t }: { model: Model; s: Status; t: Labels }) {
         {m.files.map((f, i) => (
           <div className="model-file" key={f.filename}>
             <b>
-              {i ? t.projection : t.weights} · {bytes(f.bytes)}
+              {i ? t.projection : t.weights} · {bytes(f.bytes, t)}
             </b>{' '}
-            · {s.files[f.filename].valid ? t.ready : bytes(s.files[f.filename].size)}
+            · {s.files[f.filename].valid ? t.ready : bytes(s.files[f.filename].size, t)}
             <br />
             <code>{f.filename}</code>
             <small>{url(m, f)}</small>
@@ -246,6 +330,11 @@ export function ModelManager({ t }: { t: Labels }) {
         </button>
       </div>
       <p>{t.activeHint}</p>
+      {!s.cpu && s.resources.gpu && (
+        <p className="detected">
+          {t.resources.detected} · {s.resources.gpu.name}
+        </p>
+      )}
       <Transfer s={s} t={t} />
       {models.map((model) => (
         <Pack key={model.id} model={model} t={t} s={s} />

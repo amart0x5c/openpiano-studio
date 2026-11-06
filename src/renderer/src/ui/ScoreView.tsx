@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useMemo, useLayoutEffect, memo } from 'react'
+import { useCallback, useEffect, useRef, useState, useMemo, useLayoutEffect, memo } from 'react'
 import type { PointerEvent } from 'react'
 import { describeMarks, readSigns, type Region, type Sign } from '../music/signs'
 import { Assistant } from './Assistant'
@@ -80,7 +80,9 @@ function packLabels(el: HTMLElement) {
   })
 }
 type Hit = { n: Note; x: number; y: number; labelY: number }
+type Register = (paper: HTMLElement, hits: Hit[]) => () => void
 type SurfaceProps = {
+  register: Register
   notes: Note[]
   score: Score
   meta?: Map<string, Element>
@@ -92,6 +94,7 @@ type SurfaceProps = {
   t: Strings
 }
 const Surface = memo(function Surface({
+  register,
   notes,
   markup,
   image,
@@ -102,9 +105,13 @@ const Surface = memo(function Surface({
   meta,
   onSign,
 }: SurfaceProps) {
+  const paper = useRef<HTMLDivElement>(null)
   const ref = useRef<HTMLDivElement>(null)
   const [symbols, setSymbols] = useState<Marking[]>([])
   const [hits, setHits] = useState<Hit[]>([])
+  useLayoutEffect(() => {
+    return register(paper.current!, hits)
+  }, [register, hits])
   useLayoutEffect(() => {
     const el = ref.current!
     if (!markup) return
@@ -184,7 +191,7 @@ const Surface = memo(function Surface({
     return Array.from(groups.values())
   }, [hits])
   return (
-    <div className="paper">
+    <div className="paper" ref={paper}>
       {image ? (
         <img
           draggable="false"
@@ -295,42 +302,50 @@ function Panel({
 }) {
   const { score, zoom, active, selected, t } = p
   const container = useRef<HTMLDivElement>(null)
-  const [drag, setDrag] = useState<Drag>()
-  const moved = drag && Math.hypot(drag.toX - drag.x, drag.toY - drag.y) > 5
+  const drag = useRef<Drag | undefined>(undefined)
+  const marquee = useRef<HTMLDivElement>(null)
+  const pages = useRef(new Map<HTMLElement, Hit[]>())
   const nodes = useRef(new Map<string, HTMLElement>())
+  const notes = useMemo(() => new Map(score.notes.map((n) => [n.id, n])), [score])
   const state = useRef({ selected, active })
   state.current = { selected, active }
-  useLayoutEffect(() => {
-    const el = container.current!
-    const reveal = () => {
-      const { active, selected } = state.current
-      revealNotes(el, nodes.current, active.length ? active : selected.slice(0, 1))
-    }
-    const update = () => {
-      const map = new Map<string, HTMLElement>()
-      el.querySelectorAll<HTMLElement>('.hit').forEach((h) => map.set(h.dataset.id!, h))
-      nodes.current = map
-      for (const n of state.current.selected) map.get(n.id)?.classList.add('selected')
-      for (const n of state.current.active) map.get(n.id)?.classList.add('sounding')
-      reveal()
-    }
-    update()
-    const observer = new MutationObserver(update)
-    observer.observe(el, { childList: true, subtree: true })
-    const resize = new ResizeObserver(reveal)
-    resize.observe(el)
+  const register = useCallback<Register>((paper, hits) => {
+    // Normalized positions stay valid across scrolling, zoom and panel resizing.
+    pages.current.set(paper, hits)
+    const targets = paper.querySelectorAll<HTMLElement>('.hit')
+    for (const node of targets) nodes.current.set(node.dataset.id!, node)
+    for (const n of state.current.selected) nodes.current.get(n.id)?.classList.add('selected')
+    for (const n of state.current.active) nodes.current.get(n.id)?.classList.add('sounding')
     return () => {
-      observer.disconnect()
-      resize.disconnect()
+      pages.current.delete(paper)
+      for (const node of targets) nodes.current.delete(node.dataset.id!)
     }
   }, [])
   useLayoutEffect(() => {
     const el = container.current!
-    for (const h of el.querySelectorAll('.selected,.sounding'))
-      h.classList.remove('selected', 'sounding')
-    for (const n of selected) nodes.current.get(n.id)?.classList.add('selected')
-    for (const n of active) nodes.current.get(n.id)?.classList.add('sounding')
-    if (!drag) revealNotes(el, nodes.current, active.length ? active : selected.slice(0, 1))
+    const resize = new ResizeObserver(() => {
+      const { active, selected } = state.current
+      if (!drag.current)
+        revealNotes(el, nodes.current, active.length ? active : selected.slice(0, 1))
+    })
+    resize.observe(el)
+    return () => resize.disconnect()
+  }, [])
+  useLayoutEffect(() => {
+    const map = nodes.current
+    for (const n of selected) map.get(n.id)?.classList.add('selected')
+    return () => {
+      for (const n of selected) map.get(n.id)?.classList.remove('selected')
+    }
+  }, [selected])
+  useLayoutEffect(() => {
+    const map = nodes.current
+    for (const n of active) map.get(n.id)?.classList.add('sounding')
+    if (!drag.current)
+      revealNotes(container.current!, map, active.length ? active : selected.slice(0, 1))
+    return () => {
+      for (const n of active) map.get(n.id)?.classList.remove('sounding')
+    }
   }, [active, selected, drawings, zoom])
   function start(e: PointerEvent<HTMLDivElement>) {
     if ((e.target as HTMLElement).closest('.symbol')) return
@@ -344,7 +359,7 @@ function Panel({
     const image = original
       ? ((e.target as HTMLElement).closest('.paper')?.querySelector('img') ?? undefined)
       : undefined
-    setDrag({
+    drag.current = {
       image,
       x: e.clientX,
       y: e.clientY,
@@ -352,57 +367,76 @@ function Panel({
       toY: e.clientY,
       id,
       extend: e.shiftKey,
+    }
+  }
+  function move(e: PointerEvent<HTMLDivElement>) {
+    const d = drag.current
+    if (!d) return
+    d.toX = e.clientX
+    d.toY = e.clientY
+    const box = marquee.current!
+    box.hidden = Math.hypot(d.toX - d.x, d.toY - d.y) <= 5
+    if (box.hidden) return
+    Object.assign(box.style, {
+      left: Math.min(d.x, d.toX) + 'px',
+      top: Math.min(d.y, d.toY) + 'px',
+      width: Math.abs(d.x - d.toX) + 'px',
+      height: Math.abs(d.y - d.toY) + 'px',
     })
   }
-  function finish() {
-    if (!drag) return
-    setDrag(undefined)
-    if (!moved) {
-      p.onPick(
-        score.notes.filter((n) => n.id === drag.id),
-        drag.extend,
-      )
+  function cancel() {
+    drag.current = undefined
+    marquee.current!.hidden = true
+  }
+  function finish(e: PointerEvent<HTMLDivElement>) {
+    const d = drag.current
+    if (!d) return
+    cancel()
+    if (Math.hypot(e.clientX - d.x, e.clientY - d.y) <= 5) {
+      const note = d.id && notes.get(d.id)
+      p.onPick(note ? [note] : [], d.extend)
       return
     }
-    const chosen = score.notes.filter((n) => {
-      const box = nodes.current.get(n.id)?.getBoundingClientRect()
-      if (!box) return false
-      const x = box.left + box.width / 2,
-        y = box.top + box.height / 2
-      return (
-        x >= Math.min(drag.x, drag.toX) &&
-        x <= Math.max(drag.x, drag.toX) &&
-        y >= Math.min(drag.y, drag.toY) &&
-        y <= Math.max(drag.y, drag.toY)
-      )
-    })
-    p.onPick(chosen, false)
-    if (drag.image) {
-      const r = drag.image.getBoundingClientRect()
-      const page = Number(drag.image.closest<HTMLElement>('.page')!.dataset.page)
-      const x = Math.max(0, (Math.min(drag.x, drag.toX) - r.x) / r.width)
-      const y = Math.max(0, (Math.min(drag.y, drag.toY) - r.y) / r.height)
-      const w = Math.min(1, (Math.max(drag.x, drag.toX) - r.x) / r.width) - x
-      const h = Math.min(1, (Math.max(drag.y, drag.toY) - r.y) / r.height) - y
-      if (w * r.width > 5 && h * r.height > 5) onRegion({ page, x, y, w, h })
+    const chosen: Note[] = []
+    let region: Region | undefined
+    for (const [paper, hits] of pages.current) {
+      // A crop belongs to one original image even if the pointer leaves that page.
+      if (d.image && d.image.parentElement !== paper) continue
+      const r = paper.getBoundingClientRect()
+      const x = Math.max(0, (Math.min(d.x, e.clientX) - r.x) / r.width)
+      const y = Math.max(0, (Math.min(d.y, e.clientY) - r.y) / r.height)
+      const right = Math.min(1, (Math.max(d.x, e.clientX) - r.x) / r.width)
+      const bottom = Math.min(1, (Math.max(d.y, e.clientY) - r.y) / r.height)
+      if (right <= x || bottom <= y) continue
+      for (const h of hits) {
+        if (h.x >= x * 100 && h.x <= right * 100 && h.y >= y * 100 && h.y <= bottom * 100)
+          chosen.push(h.n)
+      }
+      if (d.image && (right - x) * r.width > 5 && (bottom - y) * r.height > 5) {
+        const page = Number(paper.closest<HTMLElement>('.page')!.dataset.page)
+        region = { page, x, y, w: right - x, h: bottom - y }
+      }
     }
+    p.onPick(
+      chosen.sort((a, b) => a.start - b.start || a.midi - b.midi),
+      false,
+    )
+    if (region) onRegion(region)
   }
   return (
     <div
       className="paper-scroll"
       ref={container}
       onPointerDown={start}
-      onPointerMove={(e) => {
-        if (drag) setDrag({ ...drag, toX: e.clientX, toY: e.clientY })
-      }}
+      onPointerMove={move}
       onPointerUp={finish}
-      onPointerCancel={() => setDrag(undefined)}
+      onPointerCancel={cancel}
+      onLostPointerCapture={cancel}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' && (e.target as HTMLElement).classList.contains('hit'))
-          p.onPick(
-            score.notes.filter((n) => n.id === (e.target as HTMLElement).dataset.id),
-            e.shiftKey,
-          )
+        if (e.key !== 'Enter') return
+        const id = (e.target as HTMLElement).dataset.id
+        const note = id && notes.get(id)
+        if (note) p.onPick([note], e.shiftKey)
       }}
     >
       <div className="sheets" style={{ width: zoom + '%' }}>
@@ -415,6 +449,7 @@ function Panel({
             )}
             {original && page.image ? (
               <Surface
+                register={register}
                 score={score}
                 onSign={onSign}
                 image={page.image}
@@ -426,6 +461,7 @@ function Panel({
             ) : (
               drawings[i]?.pages.map((markup, j) => (
                 <Surface
+                  register={register}
                   key={j}
                   score={score}
                   meta={drawings[i].meta}
@@ -441,17 +477,7 @@ function Panel({
           </div>
         ))}
       </div>
-      {drag && moved && (
-        <div
-          className="marquee"
-          style={{
-            top: Math.min(drag.y, drag.toY),
-            left: Math.min(drag.x, drag.toX),
-            width: Math.abs(drag.x - drag.toX),
-            height: Math.abs(drag.y - drag.toY),
-          }}
-        />
-      )}
+      <div ref={marquee} className="marquee" hidden />
     </div>
   )
 }
@@ -464,10 +490,10 @@ export function ScoreView(p: Props & { lang: Lang }) {
     setGuide(undefined)
     setRegion(undefined)
   }
-  function onSign(sign: Sign) {
+  const onSign = useCallback((sign: Sign) => {
     setGuide(sign)
     setRegion(undefined)
-  }
+  }, [])
   function onRegion(value: Region) {
     setGuide(undefined)
     setRegion(value)
@@ -490,7 +516,8 @@ export function ScoreView(p: Props & { lang: Lang }) {
   const [drawings, setDrawings] = useState<Drawing[]>([])
   useLayoutEffect(() => {
     const el = root.current!
-    const ids = new Set(guide?.ids)
+    if (!guide) return
+    const ids = new Set(guide.ids)
     const paint = () => {
       for (const node of el.querySelectorAll<HTMLElement>('.hit,[data-mark]'))
         node.classList.toggle(
@@ -501,7 +528,10 @@ export function ScoreView(p: Props & { lang: Lang }) {
     paint()
     const watcher = new MutationObserver(paint)
     watcher.observe(el, { subtree: true, childList: true })
-    return () => watcher.disconnect()
+    return () => {
+      watcher.disconnect()
+      for (const node of el.querySelectorAll('.related')) node.classList.remove('related')
+    }
   }, [guide])
   const [error, setError] = useState(false)
   useEffect(() => {

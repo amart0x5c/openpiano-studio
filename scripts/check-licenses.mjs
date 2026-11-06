@@ -15,7 +15,7 @@ function requireReview(reason) {
 // Pin the reviewed model repositories, filenames and paired vision projectors.
 if (
   sha(JSON.stringify(json('licenses/assistant.json'))) !==
-  '4e2c44f178dd017022eb1058daf7ba3f222764deaeb3e760dc758fe2b0e696b8'
+  '59b9bfe45b9244f238df147937bd5c783df26fb26a97cc1a7957d15c9db645ce'
 )
   requireReview('Assistant catalog changed')
 const pkg = json('package.json')

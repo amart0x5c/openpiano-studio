@@ -1,9 +1,10 @@
 import { useState, useEffect, useContext, useRef, useMemo } from 'react'
 import { Send, X, RotateCcw, ScanEye, MessageCircle, Square, Settings2 } from 'lucide-react'
 import { Setup, useModels } from './Models'
+import { Reply } from './Reply'
 import { context, excerpt, playingFacts } from '../music/context'
 import type { Score } from '../music/score'
-import type { Topic } from '../music/signs'
+import type { Topic, Region } from '../music/signs'
 import type { Strings, Lang } from '../i18n'
 import type { Review } from './useReview'
 
@@ -115,7 +116,8 @@ export function Assistant({
   const [error, fail] = useState('')
   const [busy, wait] = useState(false)
   const [result, report] = useState(false)
-  const [image, preview] = useState('')
+  const [expanded, expand] = useState<Region>()
+  const [crop, preview] = useState<{ region: Region; wider: boolean; url: string }>()
   const pending = useRef('')
   const list = useRef<HTMLDivElement>(null)
   const selected = !!(topic.sign || topic.region || topic.notes.length)
@@ -124,9 +126,12 @@ export function Assistant({
     (topic.region ? JSON.stringify(topic.region) : topic.notes.map((n) => n.id).join())
   const scope = full || !selected ? undefined : topic
   const region = scope?.region
+  const wider = !!region && region === expanded
+  const image = crop && crop.region === region && crop.wider === wider ? crop.url : undefined
   const tie = useMemo(() => {
-    if (!open || !scope || region || !scope.notes.some((n) => n.tieStart || n.tieStop)) return
+    if (!open || !scope || !scope.notes.some((n) => n.tieStart || n.tieStop)) return
     const facts = playingFacts(score, scope.notes, lang, t)
+    if (facts?.tiedChord) return facts.tiedChord
     if (facts?.tieChains === 1 && facts.ties[0].selectedCount === scope.notes.length)
       return facts.ties[0]
   }, [key, full, open, score, lang, t])
@@ -143,31 +148,34 @@ export function Assistant({
   useEffect(() => {
     whole(false)
     report(false)
+    expand(undefined)
   }, [key])
   useEffect(() => {
     clear()
     return () => {
       if (pending.current) void window.studio.stop(pending.current)
     }
-  }, [key, full, title])
+  }, [key, full, title, wider])
   useEffect(() => {
     let live = true
-    preview('')
+    preview(undefined)
     if (open && region)
-      void excerpt(score.pages[region.page].image!, region)
+      void excerpt(score.pages[region.page].image!, region, wider)
         .then((url) => {
-          if (live) preview(url)
+          if (live) preview({ region, wider, url })
         })
-        .catch(() => fail(a.modelError))
+        .catch(() => {
+          if (live) fail(a.modelError)
+        })
     return () => {
       live = false
     }
-  }, [open, region, score])
+  }, [open, region, score, wider])
   useEffect(() => {
     if (list.current) list.current.scrollTop = list.current.scrollHeight
   }, [open, history, busy])
   async function ask(question: string) {
-    if (!question.trim() || busy || !s?.active) return
+    if (!question.trim() || busy || !s?.active || (region && !image)) return
     const id = (pending.current = crypto.randomUUID())
     const message: Message = { role: 'user', content: question.trim() }
     write('')
@@ -273,7 +281,20 @@ export function Assistant({
                 <p>{tie.action}</p>
               </div>
             )}
-            {region && image && <img src={image} alt={t.signs.area} />}
+            {region && (
+              <div className="crop">
+                {image && <img src={image} alt={t.signs.area} />}
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={wider}
+                    disabled={busy}
+                    onChange={(e) => expand(e.target.checked ? region : undefined)}
+                  />
+                  {a.wider}
+                </label>
+              </div>
+            )}
             {scope?.notes.length && !scope.sign ? (
               <strong>
                 {t.bar} {scope.notes[0].bar} · {scope.notes.length} {t.notes}
@@ -295,19 +316,25 @@ export function Assistant({
                     <button
                       className="chip explain"
                       disabled={locked}
-                      onClick={() => ask(scope.sign ? a.guideAction : a.explain)}
+                      onClick={() =>
+                        ask(tie ? a.practiceTie : scope.sign ? a.guideAction : a.explain)
+                      }
                     >
-                      {scope.sign ? a.guideAction : a.explain}
+                      {tie ? a.practiceTie : scope.sign ? a.guideAction : a.explain}
                     </button>
                   )}
                 </>
               )
             )}
-            {history.map((m, i) => (
-              <p className={m.role === 'assistant' ? 'reply' : 'user'} key={i}>
-                {m.content}
-              </p>
-            ))}
+            {history.map((m, i) =>
+              m.role === 'assistant' ? (
+                <Reply key={i} text={m.content} />
+              ) : (
+                <p className="user" key={i}>
+                  {m.content}
+                </p>
+              ),
+            )}
             {busy && <p role="status">{a.answering}</p>}
             {error && <p role="alert">{error}</p>}
           </>

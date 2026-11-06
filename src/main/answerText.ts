@@ -24,17 +24,15 @@ function notation(text: string) {
 
 export function answerText(text: string) {
   const plain = notation(text)
-  return plain
-    .replace(
-      /\$\$([^$]+)\$\$|\$([^$\n]+)\$|\\\((.*?)\\\)|\\\[([\s\S]*?)\\\]/g,
-      (match, display, inline, round, square) => {
-        const value = (display ?? inline ?? round ?? square).trim()
-        // Leave prices and unsupported formulas intact.
-        if (/[\\{}]/.test(value)) return match
-        return /[♮♭♯𝄫𝄪♩→×]/u.test(value) || /^(?:[A-G]\d?|[mpfsz]+|\d+\/\d+|\p{L}+)$/u.test(value)
-          ? value
-          : match
-      },
-    )
-    .replace(/\*\*([^*\n]+)\*\*/g, '$1')
+  return plain.replace(
+    /\$\$([^$]+)\$\$|\$([^$\n]+)\$|\\\((.*?)\\\)|\\\[([\s\S]*?)\\\]/g,
+    (match, display, inline, round, square) => {
+      const value = (display ?? inline ?? round ?? square).trim()
+      // Leave prices and unsupported formulas intact.
+      if (/[\\{}]/.test(value)) return match
+      return /[♮♭♯𝄫𝄪♩→×]/u.test(value) || /^(?:[A-G]\d?|[mpfsz]+|\d+\/\d+|\p{L}+)$/u.test(value)
+        ? value
+        : match
+    },
+  )
 }

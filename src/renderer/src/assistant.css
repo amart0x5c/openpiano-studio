@@ -90,6 +90,19 @@
   max-height: 145px;
   object-fit: contain;
 }
+.crop {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.crop label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-size: 12px;
+}
 .messages p {
   white-space: pre-wrap;
   margin: 10px 0;
@@ -199,6 +212,55 @@
 .ai-pack.current {
   border-color: #8c7de1;
   background: #fbfaff;
+}
+.pack-fit {
+  border-block: 1px solid var(--line);
+  padding: 9px 0;
+  margin-top: 9px;
+  font-size: 12px;
+}
+.first-fit summary {
+  color: #5041a5;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.requirements {
+  display: grid;
+  gap: 5px;
+  margin-top: 6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.resource-title,
+.detected {
+  color: var(--muted);
+}
+.requirements [data-fit] {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1.2fr 1fr 1fr;
+  gap: 4px;
+}
+.requirements b {
+  justify-self: end;
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  color: #515773;
+  background: #e8ebf3;
+}
+.requirements [data-fit='ok'] b {
+  color: #09654d;
+  background: #def6ec;
+}
+.requirements [data-fit='low'] b {
+  color: #a22340;
+  background: #ffe6ea;
+}
+.requirements [data-fit='limited'] b {
+  color: #795000;
+  background: #ffefbe;
 }
 .ai-pack p {
   font-size: 12px;
@@ -329,6 +391,17 @@
 }
 .messages .reply {
   color: var(--ink);
+}
+.reply :is(ol, ul) {
+  padding-left: 1.5em;
+  margin: 10px 0;
+}
+.reply li + li {
+  margin-top: 6px;
+}
+.reply li::marker {
+  color: var(--purple);
+  font-weight: 750;
 }
 @media (max-width: 1340px) {
   .controls .name-toggle span {

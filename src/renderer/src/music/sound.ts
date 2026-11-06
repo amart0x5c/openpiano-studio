@@ -57,19 +57,47 @@ function play(midi: number, at: number, length: number, gain: number, destinatio
   src.connect(env).connect(destination)
   src.start(at)
   src.stop(at + length + 0.32)
+  return src
 }
 export function preview(midis: number[]) {
   const now = context().currentTime
   for (const m of midis) play(m, now, 0.65, 0.32, master)
 }
 
-export function previewNotes(score: Score, notes: Note[], bpm: number) {
-  const now = context().currentTime
+export function previewNotes(
+  score: Score,
+  notes: Note[],
+  bpm: number,
+  highlight?: (notes: Note[]) => void,
+) {
+  const ctx = context()
   const style = expression(score)
-  for (const note of notes) {
+  const held = new Set(notes)
+  // Prepare uncached samples before starting the chord on one audio clock.
+  for (const note of notes) sample(note.midi)
+  const now = ctx.currentTime
+  const sources = notes.map((note) => {
     const span = { start: note.start, end: score.duration }
     const { gain, until } = style.sound({ note, at: note.start, length: note.length }, span)
-    play(note.midi, now, Math.min(3, (style.clock(span).elapsed(until) * 60) / bpm), gain, master)
+    const source = play(
+      note.midi,
+      now,
+      Math.min(3, (style.clock(span).elapsed(until) * 60) / bpm),
+      gain,
+      master,
+    )
+    source.onended = () => {
+      held.delete(note)
+      highlight?.([...held])
+    }
+    return source
+  })
+  highlight?.(notes)
+  return () => {
+    for (const source of sources) {
+      source.onended = null
+      source.stop()
+    }
   }
 }
 

@@ -30,6 +30,15 @@ export function signature(score: Score, page: number) {
 function glossary(question: string, selected?: string) {
   const words = question.toLowerCase()
   const entries = new Map<string, string[]>()
+  // A learner may ask about both clefs without knowing their names.
+  const terms = /ключ/.test(words)
+    ? languages.uk
+    : /\bclefs?\b/.test(words)
+      ? languages.en
+      : undefined
+  if (terms && !selected) {
+    for (const code of ['treble', 'bass'] as const) entries.set(code, terms.notation.marks[code])
+  }
   for (const t of Object.values(languages)) {
     for (const [code, entry] of Object.entries(t.notation.marks)) {
       if (code === selected) continue
@@ -91,27 +100,50 @@ export function playingFacts(score: Score, notes: Note[], lang: Lang, t: Strings
   if (!notes.length) return
   const format = (n: Note) => label(n, lang) + n.octave
   const selected = new Set(notes.map((n) => n.id))
-  const starts = new Map<number, Map<number, string>>()
+  type Key = { pitch: string; holdQuarters: number; staff: number }
+  const starts = new Map<number, { bar: number; offsetQuarters: number; keys: Map<number, Key> }>()
   const ties = []
+  let firstRhythm: string | undefined
+  let sameRhythm = true
+  let tiedCount = 0
   let keyPresses = 0
   for (const attack of attacks(score.notes, { start: 0, end: score.duration })) {
     const { note, continuations } = attack
     const beginsHere = selected.has(note.id)
     if (beginsHere) {
-      const pitches = starts.get(note.start) ?? new Map<number, string>()
-      if (!pitches.has(note.midi)) keyPresses++
-      pitches.set(note.midi, format(note))
-      starts.set(note.start, pitches)
+      const at = rounded(note.start)
+      const group = starts.get(at) ?? {
+        bar: note.bar,
+        offsetQuarters: rounded(note.start - score.bars[note.bar - 1].start),
+        keys: new Map<number, Key>(),
+      }
+      const previous = group.keys.get(note.midi)
+      if (!previous) keyPresses++
+      if (!previous || previous.holdQuarters < attack.length)
+        group.keys.set(note.midi, {
+          pitch: format(note),
+          holdQuarters: rounded(attack.length),
+          staff: note.staff,
+        })
+      starts.set(at, group)
     }
     if (!continuations || !(beginsHere || continuations.some((n) => selected.has(n.id)))) continue
     const chain = [note, ...continuations]
+    // Only combine ties with identical timing and the same selected segments.
+    const rhythm = chain
+      .map((n) => [rounded(n.start), rounded(n.length), selected.has(n.id)].join('/'))
+      .join(',')
+    firstRhythm ??= rhythm
+    if (firstRhythm !== rhythm) sameRhythm = false
+    const selectedCount = chain.filter((n) => selected.has(n.id)).length
+    tiedCount += selectedCount
     ties.push({
       pitch: format(note),
       fromBar: note.bar,
       toBar: chain.at(-1)!.bar,
       written: chain.slice(0, 8).map((n) => written(n, t)?.slice(0, 48)),
       notesInChain: chain.length,
-      selectedCount: chain.filter((n) => selected.has(n.id)).length,
+      selectedCount,
       fullHoldQuarters: rounded(attack.length),
       action:
         (beginsHere ? t.ai.startTie : t.ai.continueTie).replace('{pitch}', format(note)) +
@@ -123,13 +155,38 @@ export function playingFacts(score: Score, notes: Note[], lang: Lang, t: Strings
       continuesOutsideSelection: chain.some((n) => !selected.has(n.id)),
     })
   }
+  const pitches = [...new Set(ties.map((tie) => tie.pitch))]
+  const tiedChord =
+    sameRhythm && tiedCount === notes.length && pitches.length > 1 && pitches.length <= 12
+      ? {
+          fromBar: ties[0].fromBar,
+          toBar: ties[0].toBar,
+          action:
+            (keyPresses ? t.ai.startChord : t.ai.holdChord).replace(
+              '{pitches}',
+              pitches.join(', '),
+            ) +
+            ' ' +
+            t.ai.tieDuration +
+            ' — ' +
+            holdText(ties[0].fullHoldQuarters, t) +
+            '.',
+        }
+      : undefined
+  const groups = [...starts.values()]
   return {
     keyPresses,
+    tiedChord,
+    pressGroups: groups.slice(0, 8).map(({ bar, offsetQuarters, keys }) => ({
+      bar,
+      offsetQuarters,
+      keys: [...keys.values()].slice(0, 12),
+    })),
     distinctStartTimes: starts.size,
-    simultaneousKeys: [...starts.values()]
-      .filter((group) => group.size > 1)
+    simultaneousKeys: groups
+      .filter((group) => group.keys.size > 1)
       .slice(0, 4)
-      .map((group) => [...group.values()].slice(0, 12)),
+      .map((group) => [...group.keys.values()].slice(0, 12).map((key) => key.pitch)),
     tieChains: ties.length,
     ties: ties.slice(0, 6),
   }
@@ -168,12 +225,13 @@ export function context(
     slur: n.slur?.slice(0, 32),
     marks: n.marks?.length ? n.marks.slice(0, 6).map((mark) => mark.slice(0, 32)) : undefined,
   }))
-  const nearby = at
-    ? score.notes
-        .filter((n) => Math.abs(n.bar - at) <= 1 && !notes.includes(n))
-        .slice(0, 16)
-        .map((n) => [n.bar, n.staff, format(n)])
-    : undefined
+  const nearby =
+    at && !topic?.region
+      ? score.notes
+          .filter((n) => Math.abs(n.bar - at) <= 1 && !notes.includes(n))
+          .slice(0, 16)
+          .map((n) => [n.bar, n.staff, format(n)])
+      : undefined
   const summary = topic
     ? undefined
     : score.pages.slice(0, 20).map((p, i) => ({
@@ -230,6 +288,7 @@ export function context(
     data.truncated = true
     if (summary?.length) summary.pop()
     else if (nearby?.length) nearby.length = 0
+    else if (data.playing && data.playing.pressGroups.length > 1) data.playing.pressGroups.pop()
     else if (detail.length > 1) detail.pop()
     else if (data.playing?.ties.length) data.playing.ties.pop()
     else if (data.glossary?.length) data.glossary.pop()
@@ -238,15 +297,22 @@ export function context(
   }
   return result
 }
-export async function excerpt(source: string, r?: Region) {
+export function cropBounds(r: Region, wider = false) {
+  const mx = wider ? 0.035 : 0
+  const my = wider ? 0.04 : 0
+  const x = Math.max(0, r.x - mx)
+  const y = Math.max(0, r.y - my)
+  return { x, y, w: Math.min(1, r.x + r.w + mx) - x, h: Math.min(1, r.y + r.h + my) - y }
+}
+export async function excerpt(source: string, r?: Region, wider = false) {
   const img = new Image()
   img.src = source
   await img.decode()
   const canvas = document.createElement('canvas')
-  const x = r ? Math.max(0, r.x - 0.035) : 0,
-    y = r ? Math.max(0, r.y - 0.04) : 0
-  const w = img.naturalWidth * ((r ? Math.min(1, r.x + r.w + 0.035) : 1) - x)
-  const h = img.naturalHeight * ((r ? Math.min(1, r.y + r.h + 0.04) : 1) - y)
+  const box = r ? cropBounds(r, wider) : { x: 0, y: 0, w: 1, h: 1 }
+  const { x, y } = box
+  const w = img.naturalWidth * box.w
+  const h = img.naturalHeight * box.h
   const scale = Math.min(1, 1750 / Math.max(w, h))
   canvas.width = Math.max(1, Math.round(w * scale))
   canvas.height = Math.max(1, Math.round(h * scale))
@@ -278,11 +344,15 @@ export async function opening(source: string, notes: Note[]) {
   const [x, y] = first.point
   if (x > img.naturalWidth || y > img.naturalHeight) return
   const unit = img.naturalWidth
-  return excerpt(source, {
-    page: 0,
-    x: Math.max(0, x / unit - 0.13),
-    y: Math.max(0, (y - unit * 0.085) / img.naturalHeight),
-    w: 0.22,
-    h: (unit * 0.09) / img.naturalHeight,
-  })
+  return excerpt(
+    source,
+    {
+      page: 0,
+      x: Math.max(0, x / unit - 0.13),
+      y: Math.max(0, (y - unit * 0.085) / img.naturalHeight),
+      w: 0.22,
+      h: (unit * 0.09) / img.naturalHeight,
+    },
+    true,
+  )
 }

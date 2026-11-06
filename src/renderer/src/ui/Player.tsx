@@ -148,7 +148,18 @@ export function Player({
     () => !range || notes.some((n) => n.start < range.end && n.start + n.length > range.start),
     [range, notes],
   )
-  const active = playing || positioned ? cursor.sounding(beat) : idle
+  const [audition, setAudition] = useState(idle)
+  const stopPreview = useRef<() => void>(undefined)
+  function cancelPreview() {
+    stopPreview.current?.()
+    stopPreview.current = undefined
+    setAudition(idle)
+  }
+  useEffect(() => {
+    if (paused) cancelPreview()
+    return () => stopPreview.current?.()
+  }, [paused])
+  const active = audition.length ? audition : playing || positioned ? cursor.sounding(beat) : idle
   const prev = cursor.step(beat, -1),
     next = cursor.step(beat, 1)
 
@@ -164,6 +175,7 @@ export function Player({
     if (point) seek(Math.max(range?.start ?? 0, point.at))
   }
   function move(at: number) {
+    cancelPreview()
     setPlaying(false)
     setPositioned(true)
     if (!range && selected.length) select([])
@@ -197,6 +209,7 @@ export function Player({
     setPositioned(true)
   }
   function pick(items: Note[], extend = false) {
+    cancelPreview()
     if (!items.length) {
       if (playing) freeze()
       select([])
@@ -218,9 +231,17 @@ export function Player({
     select(chosen)
     setOnly(false)
     seek(chosen[0].start)
-    if (chosen.length === 1) previewNotes(score, chosen, bpm)
+    if (chosen.length === 1) stopPreview.current = previewNotes(score, chosen, bpm)
+  }
+  function hearTogether() {
+    if (!span) return
+    if (playing) freeze()
+    cancelPreview()
+    const chord = score.notes.filter((n) => Math.abs(n.start - span.start) < 1e-7)
+    stopPreview.current = previewNotes(score, chord, bpm, setAudition)
   }
   function start() {
+    cancelPreview()
     if (playing) {
       freeze()
       return
@@ -320,7 +341,7 @@ export function Player({
   })
   const single = selected.length === 1 ? selected[0] : undefined
   const visibleNotes =
-    playing || positioned
+    audition.length || playing || positioned
       ? active
       : single
         ? [single]
@@ -468,6 +489,7 @@ export function Player({
                 className="chip"
                 aria-pressed={only}
                 onClick={() => {
+                  cancelPreview()
                   setOnly(!only)
                   seek(span.start)
                 }}
@@ -486,16 +508,7 @@ export function Player({
                 {t.train}
               </button>
             )}
-            <button
-              className="chip"
-              onClick={() =>
-                previewNotes(
-                  score,
-                  score.notes.filter((n) => n.start === span.start),
-                  bpm,
-                )
-              }
-            >
+            <button className="chip hear-together" onClick={hearTogether}>
               <AudioLines />
               {t.together}
             </button>

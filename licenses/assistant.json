@@ -2,6 +2,60 @@
   "license": "Apache-2.0",
   "models": [
     {
+      "id": "gemma26",
+      "name": "Gemma 4 26B A4B IT",
+      "repository": "ggml-org/gemma-4-26B-A4B-it-GGUF",
+      "revision": "1ca99aae748b4b01f609fa51eb23682ee5f00b85",
+      "files": [
+        {
+          "filename": "gemma-4-26B-A4B-it-Q4_0.gguf",
+          "bytes": 14618145824,
+          "sha256": "d208665ab1cd3a69f7a9a4bc59430e8448c8093d9b06334f566ac59d6d504a03"
+        },
+        {
+          "filename": "mmproj-gemma-4-26B-A4B-it-Q8_0.gguf",
+          "bytes": 806408320,
+          "sha256": "cc4e855736da450bf1e162d8cccfe0ad685727d0c9e04ef7dd8d884f3121039b"
+        }
+      ]
+    },
+    {
+      "id": "ministral8",
+      "name": "Ministral 3 8B Instruct",
+      "repository": "mistralai/Ministral-3-8B-Instruct-2512-GGUF",
+      "revision": "0102285ad796bd99af90f58de616092e5630e970",
+      "files": [
+        {
+          "filename": "Ministral-3-8B-Instruct-2512-Q4_K_M.gguf",
+          "bytes": 5198911904,
+          "sha256": "33e7a72cf5e6e2cfc2f2847075acc013d68bba023e35310cef86b5cf8fdca761"
+        },
+        {
+          "filename": "Ministral-3-8B-Instruct-2512-BF16-mmproj.gguf",
+          "bytes": 858283168,
+          "sha256": "e799380f596d152ff4026a72d409ecc89c96cd437676804bc3f2ab3bd6b486ec"
+        }
+      ]
+    },
+    {
+      "id": "gemma12",
+      "name": "Gemma 4 12B IT",
+      "repository": "google/gemma-4-12B-it-qat-q4_0-gguf",
+      "revision": "29d097773436b69ff9feafd636ab4cf873786537",
+      "files": [
+        {
+          "filename": "gemma-4-12b-it-qat-q4_0.gguf",
+          "bytes": 6975879296,
+          "sha256": "93567e57a8fe10b23569b9d9ec38cd005deedf71e29477c421a4b83f418a538b"
+        },
+        {
+          "filename": "mmproj-gemma-4-12b-it-qat-q4_0.gguf",
+          "bytes": 175115616,
+          "sha256": "cb018338a7538a9814d994bfe54644c71eb7ed54e31eae2f721e45fd3c260da7"
+        }
+      ]
+    },
+    {
       "id": "gemma",
       "name": "Gemma 4 E4B IT",
       "repository": "google/gemma-4-E4B-it-qat-q4_0-gguf",

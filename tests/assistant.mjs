@@ -1,11 +1,12 @@
-// Offline integration test. Opt in with --models after downloading both packs
-// to .studio/Models/Assistant. Existing files are linked into an isolated profile.
+// --models exercises the original pair of packs. --catalog also tests newer packs.
+// Existing files from .studio/Models/Assistant are linked into an isolated profile.
 import { _electron as electron } from 'playwright-core'
 import { resolve, join } from 'node:path'
 import { readFileSync, readdirSync } from 'node:fs'
 import { link, rm } from 'node:fs/promises'
 import assert from 'node:assert/strict'
-const real = process.argv.includes('--models')
+const all = process.argv.includes('--catalog')
+const real = all || process.argv.includes('--models')
 const portable = process.argv.includes('--portable')
 const base = portable ? 'release/OpenPianoStudio' : '.studio'
 const app = await electron.launch({
@@ -26,6 +27,13 @@ try {
     if (process.argv.includes('--capture')) await w.screenshot({ path: '.studio/' + name + '.png' })
   }
   await find('.welcome .setting select').selectOption('uk')
+  const catalog = JSON.parse(readFileSync('licenses/assistant.json', 'utf8'))
+  if (await w.evaluate(async () => (await window.studio.aiStatus()).runtime)) {
+    await find('.first-fit summary').click()
+    assert.equal(await find('.first-ai select option').count(), catalog.models.length)
+    assert.equal(await find('.first-fit [data-fit]').count(), 3)
+    await capture('ai-first')
+  }
   profile = await w.evaluate(() => window.studio.info())
   await click('.welcome .primary')
   await find('.hit').first().waitFor()
@@ -39,6 +47,18 @@ try {
   await find('.assistant textarea').fill('What is this?')
   await click('.messages button')
   await find('.models').waitFor()
+  assert.equal(await find('.ai-pack').count(), catalog.models.length)
+  assert.equal(await find('.ai-pack .requirements [data-fit]').count(), 3 * catalog.models.length)
+  await find('.models select').selectOption('cpu')
+  await w.waitForFunction(
+    (n) => document.querySelectorAll('.ai-pack [data-fit]').length === 2 * n,
+    catalog.models.length,
+  )
+  await find('.models select').selectOption('auto')
+  await w.waitForFunction(
+    (n) => document.querySelectorAll('.ai-pack [data-fit]').length === 3 * n,
+    catalog.models.length,
+  )
   await capture('ai-manager')
   const state = await w.evaluate(() => window.studio.aiStatus())
   if (real) {
@@ -154,6 +174,31 @@ try {
     )
     console.log('Second model', second.error || second.text.slice(0, 300))
     assert.ok(second.text.length > 5)
+    if (all) {
+      for (const model of catalog.models.filter((m) => !['gemma', 'ministral'].includes(m.id))) {
+        await w.evaluate((id) => window.studio.manage('use', id), model.id)
+        assert.equal((await w.evaluate(() => window.studio.aiStatus())).active, model.id)
+        const reply = await w.evaluate(
+          (image) =>
+            window.studio.ask({
+              id: 'image',
+              mode: 'chat',
+              locale: 'Ukrainian',
+              image,
+              question: 'Які два ключі в першій системі? Назви їх коротко.',
+              context: 'Printed piano score',
+            }),
+          image,
+        )
+        assert.ok(!reply.error && reply.text.length > 2, model.name)
+        console.log(
+          model.name,
+          (await w.evaluate(() => window.studio.aiStatus())).device,
+          reply.text.slice(0, 220),
+        )
+      }
+      await w.evaluate(() => window.studio.manage('use', 'ministral'))
+    }
     await w.evaluate(() => window.studio.manage('cpu'))
     assert.equal((await w.evaluate(() => window.studio.aiStatus())).device, undefined)
     const cpu = await w.evaluate(() =>

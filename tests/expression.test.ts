@@ -4,7 +4,7 @@ import { attacks, parsePiece } from '../src/renderer/src/music/score'
 import { expression } from '../src/renderer/src/music/expression'
 import { findings, applyReview } from '../src/renderer/src/music/review'
 import { languages } from '../src/renderer/src/i18n'
-import { context } from '../src/renderer/src/music/context'
+import { context, cropBounds } from '../src/renderer/src/music/context'
 
 const note = (marks = '', staff = 1) =>
   '<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><staff>' +
@@ -127,6 +127,11 @@ test('whole-piece and selection contexts describe actual notes without embedding
   expect(question.sign).toBeUndefined()
   const uk = JSON.parse(context(p.title, s, undefined, 'en', 'Що означає бекар?'))
   expect(uk.glossary).toEqual([languages.uk.notation.marks.natural])
+  const clefs = JSON.parse(context(p.title, s, undefined, 'en', 'Які тут ключі?'))
+  expect(clefs.glossary).toEqual([
+    languages.uk.notation.marks.treble,
+    languages.uk.notation.marks.bass,
+  ])
 })
 
 test('chat explains the same written rhythm with and without a tie or a slur', () => {
@@ -203,6 +208,10 @@ test('chords, ties between pages, meter changes and long selections keep their s
     simultaneousKeys: [['C4', 'G4']],
   })
   expect(c.playing.ties[0]).toMatchObject({ fromBar: 1, toBar: 2, fullHoldQuarters: 2 })
+  expect(c.playing.tiedChord).toBeUndefined()
+  expect(
+    c.playing.pressGroups[0].keys.map((k: { holdQuarters: number }) => k.holdQuarters),
+  ).toEqual([2, 1])
   expect(JSON.parse(context('Test', s, { notes: [s.notes[2]] }, 'en')).meter).toBe('6/8')
   const long = parsePiece(piece(note().repeat(100)))
   const text = context('Test', long, { notes: long.notes }, 'uk')
@@ -212,4 +221,30 @@ test('chords, ties between pages, meter changes and long selections keep their s
     selectionSize: 100,
     playing: { keyPresses: 100 },
   })
+})
+
+test('a tied chord has one shared instruction, even when only the continuation is selected', () => {
+  const chord = (type: string) => {
+    const root = note('<tied type="' + type + '"/>')
+    return root + root.replace('<pitch>', '<chord/><pitch>').replace('>C<', '>E<')
+  }
+  const score = parsePiece(piece(chord('start') + chord('stop')))
+  const all = JSON.parse(context('Test', score, { notes: score.notes }, 'en')).playing
+  expect(all.pressGroups).toHaveLength(1)
+  expect(all.tiedChord.action).toContain('Press C4, E4 together once')
+  const last = JSON.parse(context('Test', score, { notes: score.notes.slice(2) }, 'en')).playing
+  expect(last.tiedChord.action).toContain('Keep holding C4, E4')
+  expect(last.keyPresses).toBe(0)
+})
+
+test('an original crop excludes surrounding notes and margins unless expanded', () => {
+  const region = { page: 0, x: 0, y: 0.25, w: 0.5, h: 0.25 }
+  expect(cropBounds(region)).toEqual({ x: 0, y: 0.25, w: 0.5, h: 0.25 })
+  expect(cropBounds(region, true).x).toBe(0)
+  expect(cropBounds(region, true).h).toBeCloseTo(0.33)
+  const score = parsePiece(piece(note() + note('', 2)))
+  const data = JSON.parse(context('Test', score, { region, notes: [score.notes[0]] }, 'en'))
+  expect(data.detail).toHaveLength(1)
+  expect(data.otherNotesByBarStaffPitch).toBeUndefined()
+  expect(data.summary).toBeUndefined()
 })

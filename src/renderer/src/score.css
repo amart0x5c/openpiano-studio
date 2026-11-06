@@ -168,6 +168,7 @@
 .paper {
   position: relative;
   container-type: inline-size;
+  isolation: isolate;
 }
 .engraving > svg,
 .paper > img {
@@ -204,7 +205,6 @@
   height: clamp(10px, 1.23cqw, 38px);
   border-radius: 50%;
   padding: 0;
-  mix-blend-mode: multiply;
 }
 .hand1 {
   --accent: #7764ff;
@@ -215,11 +215,12 @@
 .hit:hover,
 .hit.selected,
 .hit.sounding {
+  /* Use translucent fills. A blend layer per note stalls scrolling on long scores. */
   background: color-mix(in srgb, var(--accent) 32%, transparent);
   box-shadow: 0 0 0 2px var(--accent);
 }
 .hit.sounding {
-  background: var(--accent);
+  background: color-mix(in srgb, var(--accent) 76%, transparent);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 24%, transparent);
 }
 .note-label {

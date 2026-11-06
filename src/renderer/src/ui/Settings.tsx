@@ -222,7 +222,7 @@ export function Settings({
               </p>
               <p>RapidOCR · PaddleOCR · Apache-2.0</p>
               <p>llama.cpp b13525 · MIT · Components/Assistant/LICENSE*</p>
-              <p>Google Gemma 4 · Mistral AI Ministral 3 · Apache-2.0</p>
+              <p>Google Gemma 4 · ggml-org · Mistral AI Ministral 3 · Apache-2.0</p>
               <p>Verovio · LGPL-3.0-only</p>
               <p>Electron · React · fflate · ONNX Runtime · MIT</p>
               <p>PDF.js · DOMPurify · Apache-2.0</p>

@@ -1,4 +1,5 @@
 import catalog from '../../licenses/assistant.json'
+import type { Resources } from './resources'
 export const models = catalog.models
 export type Model = (typeof models)[number]
 export type ModelFile = Model['files'][number]
@@ -30,6 +31,7 @@ export type Status = {
   runtime: boolean
   active: string
   recommended: string
+  resources: Resources
   autoReview: boolean
   cpu: boolean
   revisions: Record<string, string>

@@ -10,7 +10,8 @@ import {
 } from 'node:fs'
 import { open, rename, statfs, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
-import { totalmem } from 'node:os'
+import { available, probeGpu } from './hardware'
+import { recommend } from '../shared/resources'
 import { models, url, type Status, type Model, type ModelFile, type Action } from '../shared/ai'
 
 function size(path: string) {
@@ -22,6 +23,7 @@ export class ModelStore {
   private settings: string
   private op?: AbortController
   private last = 0
+  private probed = 0
   constructor(
     root: string,
     readonly executable: string,
@@ -45,9 +47,10 @@ export class ModelStore {
       active: '',
       cpu: prefs.cpu === true,
       autoReview: prefs.autoReview !== false,
-      recommended: totalmem() >= 16 * 1024 ** 3 ? 'gemma' : 'ministral',
+      resources: available(this.folder),
+      recommended: '',
     }
-    this.inspect()
+    this.snapshot()
     if (prefs.active && models.some((m) => m.id === prefs.active && stateMatches(m)))
       void this.manage('use', prefs.active)
     function stateMatches(m: Model) {
@@ -74,6 +77,23 @@ export class ModelStore {
   }
   snapshot() {
     this.inspect()
+    const status = this.status
+    // Keep the pre-load memory budget while this process occupies part of it.
+    const free = available(this.folder)
+    status.resources.disk = free.disk
+    if (!status.device) {
+      status.resources.ram = free.ram
+      if (status.runtime && !status.cpu && Date.now() - this.probed > 30000) {
+        this.probed = Date.now()
+        probeGpu(this.executable, (gpu) => {
+          if (!this.status.device) {
+            this.status.resources.gpu = gpu
+            this.refresh()
+          }
+        })
+      }
+    }
+    status.recommended = recommend(models, status)
     return this.status
   }
   refresh() {
