@@ -5,6 +5,7 @@ const signs: Record<string, string> = {
   doubleflat: '𝄫',
   doublesharp: '𝄪',
   quarter: '♩',
+  textmusicalnote: '♪',
   rightarrow: '→',
   times: '×',
 }
@@ -30,7 +31,7 @@ export function answerText(text: string) {
       const value = (display ?? inline ?? round ?? square).trim()
       // Leave prices and unsupported formulas intact.
       if (/[\\{}]/.test(value)) return match
-      return /[♮♭♯𝄫𝄪♩→×]/u.test(value) || /^(?:[A-G]\d?|[mpfsz]+|\d+\/\d+|\p{L}+)$/u.test(value)
+      return /[♮♭♯𝄫𝄪♩♪→×]/u.test(value) || /^(?:[A-G]\d?|[mpfsz]+|\d+\/\d+|\p{L}+)$/u.test(value)
         ? value
         : match
     },

@@ -252,6 +252,16 @@ try {
     await click('.ask-sign')
     assert.match(await find('.tie-guide').innerText(), /один раз.*2 чверті/s)
     await capture('ai-tie')
+    await app.evaluate(({ ipcMain, BrowserWindow }, status) => {
+      ipcMain.removeHandler('ai:ask')
+      ipcMain.handle('ai:ask', (_, request) => ({ text: request.question }))
+      BrowserWindow.getAllWindows()[0].webContents.send('ai:status', { ...status, active: 'gemma' })
+    }, state)
+    const suggestion = find('.assistant .explain')
+    assert.equal(await suggestion.innerText(), 'Поясни цей знак')
+    await suggestion.click()
+    assert.equal(await find('.reply').innerText(), 'Поясни цей знак')
+    assert.match(await find('.tie-guide').innerText(), /один раз.*2 чверті/s)
   }
   assert.deepEqual(errors, [])
   console.log('Assistant test passed')

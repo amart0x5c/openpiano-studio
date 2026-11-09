@@ -2,7 +2,7 @@ import { useState, useEffect, useContext, useRef, useMemo } from 'react'
 import { Send, X, RotateCcw, ScanEye, MessageCircle, Square, Settings2 } from 'lucide-react'
 import { Setup, useModels } from './Models'
 import { Reply } from './Reply'
-import { context, excerpt, playingFacts } from '../music/context'
+import { context, excerpt, tieGuide } from '../music/context'
 import type { Score } from '../music/score'
 import type { Topic, Region } from '../music/signs'
 import type { Strings, Lang } from '../i18n'
@@ -125,15 +125,13 @@ export function Assistant({
     topic.sign?.id ??
     (topic.region ? JSON.stringify(topic.region) : topic.notes.map((n) => n.id).join())
   const scope = full || !selected ? undefined : topic
+  const suggestedQuestion = scope?.sign ? a.guideAction : a.explain
   const region = scope?.region
   const wider = !!region && region === expanded
   const image = crop && crop.region === region && crop.wider === wider ? crop.url : undefined
   const tie = useMemo(() => {
     if (!open || !scope || !scope.notes.some((n) => n.tieStart || n.tieStop)) return
-    const facts = playingFacts(score, scope.notes, lang, t)
-    if (facts?.tiedChord) return facts.tiedChord
-    if (facts?.tieChains === 1 && facts.ties[0].selectedCount === scope.notes.length)
-      return facts.ties[0]
+    return tieGuide(score, scope.notes, lang, t)
   }, [key, full, open, score, lang, t])
   function cancel() {
     if (pending.current) void window.studio.stop(pending.current)
@@ -172,7 +170,15 @@ export function Assistant({
     }
   }, [open, region, score, wider])
   useEffect(() => {
-    if (list.current) list.current.scrollTop = list.current.scrollHeight
+    const panel = list.current
+    if (!panel || !open) return
+    // Start a long answer at its first line. Short answers stay next to the question.
+    panel.scrollTop = panel.scrollHeight
+    const last = panel.lastElementChild
+    if (last?.classList.contains('reply')) {
+      const top = last.getBoundingClientRect().top - panel.getBoundingClientRect().top
+      if (top < 12) panel.scrollTop += top - 12
+    }
   }, [open, history, busy])
   async function ask(question: string) {
     if (!question.trim() || busy || !s?.active || (region && !image)) return
@@ -316,11 +322,9 @@ export function Assistant({
                     <button
                       className="chip explain"
                       disabled={locked}
-                      onClick={() =>
-                        ask(tie ? a.practiceTie : scope.sign ? a.guideAction : a.explain)
-                      }
+                      onClick={() => ask(suggestedQuestion)}
                     >
-                      {tie ? a.practiceTie : scope.sign ? a.guideAction : a.explain}
+                      {suggestedQuestion}
                     </button>
                   )}
                 </>

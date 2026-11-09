@@ -1,6 +1,6 @@
 {
   "scope": "Local preview only",
-  "npmLock": "d9b5706a85789638e043f48fddb6935a99fa507d6f5466d428095c8892a45d59",
+  "npmLock": "0a4d157e31b1febf202f7080ccad52a7b168bee789de976aa8e4a4b7e8d576e4",
   "direct": {
     "@fontsource-variable/manrope": [
       "5.3.2",
@@ -49,6 +49,10 @@
     "lucide-react": [
       "1.94.0",
       "ISC"
+    ],
+    "marked": [
+      "18.4.2",
+      "MIT"
     ],
     "pdfjs-dist": [
       "6.5.438",

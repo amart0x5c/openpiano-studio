@@ -79,7 +79,14 @@ try {
         ipcMain.removeHandler('ai:ask')
         ipcMain.handle('ai:ask', (_, payload) => {
           globalThis.testRequest = payload
-          return { text: '**Hold**\n1. Press\n2. Release' }
+          return {
+            text: payload.history.length
+              ? '**Getting started**\n\n1. Press **A** together with *C♯*.\n   - Keep the pulse steady.\n   - Release both keys together.\n\n### Next measure\n\n| Beat | First half | Second half |\n| --- | --- | --- |\n| 1 | **A** | Hold |\n| 2 | *C♯* | Rest |\n\nIf you need to, try a slower tempo.\n\n| 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |\n|---|---|---|---|---|---|---|---|\n| A | B | C | D | E | F | G | A |' +
+                '\n\nAnother short paragraph for testing the position of a long reply in a narrow chat panel.'.repeat(
+                  8,
+                )
+              : '**Hold**\n1. Press\n2. Release',
+          }
         })
         ipcMain.removeHandler('ai:status')
         ipcMain.handle('ai:status', () => status)
@@ -138,6 +145,39 @@ try {
     )
     assert.equal(JSON.parse(q.context).otherNotesByBarStaffPitch, undefined)
     assert.equal(JSON.parse(q.context).selectionSize, await find('.hit.selected').count())
+    await find('.assistant textarea').fill('Why should I release the key?')
+    await find('.assistant form button').click()
+    await find('.reply').nth(1).waitFor()
+    const followup = await app.evaluate(() => globalThis.testRequest)
+    assert.equal(followup.question, 'Why should I release the key?')
+    assert.equal(followup.image, src)
+    assert.deepEqual(followup.history, [
+      { role: 'user', content: 'What is this?' },
+      { role: 'assistant', content: '**Hold**\n1. Press\n2. Release' },
+    ])
+    const reply = find('.reply').nth(1)
+    assert.equal(await reply.locator('h5').innerText(), 'Next measure')
+    assert.equal(await reply.locator('ol ul li').count(), 2)
+    assert.equal(await reply.locator('table em').innerText(), 'C♯')
+    await find('.assistant').evaluate((el) => {
+      el.style.width = '310px'
+    })
+    await w.waitForFunction(() =>
+      document.querySelector('.reply:last-child')?.querySelector('table'),
+    )
+    const layout = await reply.evaluate((el) => {
+      const panel = el.parentElement
+      const [compact, wide] = el.querySelectorAll('.reply-table')
+      return {
+        panel: panel.scrollWidth <= panel.clientWidth,
+        compact: compact.scrollWidth <= compact.clientWidth,
+        wide: wide.scrollWidth > wide.clientWidth,
+        firstLine: el.getBoundingClientRect().top - panel.getBoundingClientRect().top,
+      }
+    })
+    assert.ok(layout.panel && layout.compact && layout.wide, JSON.stringify(layout))
+    assert.ok(layout.firstLine >= 0 && layout.firstLine < 60, JSON.stringify(layout))
+    console.log('Markdown at 310 px', layout)
     await find('.crop input').check()
     await w.waitForFunction(
       (width) => document.querySelector('.crop img')?.naturalWidth > width,

@@ -1,4 +1,4 @@
-import { attacks, type Score, type Note } from './score'
+import { attacks, type Score, type Note, type RhythmEvent } from './score'
 import type { Topic, Region } from './signs'
 import { label, languages, type Lang, type Strings } from '../i18n'
 
@@ -81,10 +81,64 @@ const writtenValues: Record<number, string> = {
   0.25: '16th',
   0.125: '32nd',
 }
-function written(n: Note, t: Strings) {
-  const type = n.written ?? writtenValues[n.length]
+function written(event: RhythmEvent, t: Strings) {
+  const type = event.written ?? writtenValues[event.length]
   const names = t.ai.writtenNames
-  return type && Object.hasOwn(names, type) ? names[type as keyof typeof names] : type
+  return Object.hasOwn(names, type) ? names[type as keyof typeof names] : type?.slice(0, 72)
+}
+
+function markName(code: string, t: Strings) {
+  const marks = t.notation.marks
+  return Object.hasOwn(marks, code) ? marks[code as keyof typeof marks][0] : code.slice(0, 32)
+}
+
+// Only assign beat positions when the bar is complete and the beat unit is clear.
+// Preserve exact quarter offsets for pickups, compound meters and subdivisions.
+function rhythm(score: Score, event: RhythmEvent, t: Strings) {
+  const bar = score.bars[event.bar - 1]
+  const offset = rounded(event.start - bar.start)
+  const meter = bar.meter?.match(/^([234])\/4$/)
+  const simple = meter && rounded(bar.length) === Number(meter[1])
+  const beat = Math.floor(offset) + 1
+  const start = Number.isInteger(offset)
+    ? event.length === 0.5
+      ? t.ai.firstHalf
+      : t.ai.beat
+    : Number.isInteger(offset * 2)
+      ? t.ai.secondHalf
+      : undefined
+  return {
+    bar: event.bar,
+    staff: event.staff,
+    voice: event.voice.slice(0, 16),
+    written: written(event, t),
+    ...(simple && start
+      ? { startsAt: start.replace('{n}', String(beat)), durationBeats: rounded(event.length) }
+      : { offsetQuarters: offset, quarters: rounded(event.length) }),
+  }
+}
+
+function restContext(score: Score, notes: Note[], t: Strings) {
+  if (!notes.length) return
+  const rests = []
+  for (const rest of score.rests) {
+    const sameVoice = notes.filter(
+      (n) => n.bar === rest.bar && n.staff === rest.staff && n.voice === rest.voice,
+    )
+    const first = sameVoice[0]
+    if (!first) continue
+    const preceding = rest.start < first.start
+    if (preceding && rounded(rest.start + rest.length - first.start) !== 0) continue
+    if (rest.start > sameVoice.at(-1)!.start) continue
+    const timing = rhythm(score, rest, t)
+    rests.push({
+      ...timing,
+      written: timing.written && t.ai.restName.replace('{value}', timing.written),
+      position: preceding ? 'before first selected note in voice' : 'between selected notes',
+    })
+    if (rests.length === 8) break
+  }
+  return rests.length ? rests : undefined
 }
 
 function holdText(quarters: number, t: Strings) {
@@ -96,7 +150,7 @@ function holdText(quarters: number, t: Strings) {
 
 // Match attacks across the entire piece before intersecting with the selection.
 // A selection starting on a tie continuation must not invent a new key press.
-export function playingFacts(score: Score, notes: Note[], lang: Lang, t: Strings) {
+function playingFacts(score: Score, notes: Note[], lang: Lang, t: Strings) {
   if (!notes.length) return
   const format = (n: Note) => label(n, lang) + n.octave
   const selected = new Set(notes.map((n) => n.id))
@@ -137,6 +191,8 @@ export function playingFacts(score: Score, notes: Note[], lang: Lang, t: Strings
     if (firstRhythm !== rhythm) sameRhythm = false
     const selectedCount = chain.filter((n) => selected.has(n.id)).length
     tiedCount += selectedCount
+    const last = score.bars[chain.at(-1)!.bar - 1]
+    const toBarline = rounded(attack.at + attack.length - last.start - last.length) === 0
     ties.push({
       pitch: format(note),
       fromBar: note.bar,
@@ -145,50 +201,48 @@ export function playingFacts(score: Score, notes: Note[], lang: Lang, t: Strings
       notesInChain: chain.length,
       selectedCount,
       fullHoldQuarters: rounded(attack.length),
-      action:
-        (beginsHere ? t.ai.startTie : t.ai.continueTie).replace('{pitch}', format(note)) +
-        ' ' +
-        t.ai.tieDuration +
-        ' — ' +
-        holdText(attack.length, t) +
-        '.',
+      endsAtBarline: toBarline,
       continuesOutsideSelection: chain.some((n) => !selected.has(n.id)),
     })
   }
   const pitches = [...new Set(ties.map((tie) => tie.pitch))]
   const tiedChord =
     sameRhythm && tiedCount === notes.length && pitches.length > 1 && pitches.length <= 12
-      ? {
-          fromBar: ties[0].fromBar,
-          toBar: ties[0].toBar,
-          action:
-            (keyPresses ? t.ai.startChord : t.ai.holdChord).replace(
-              '{pitches}',
-              pitches.join(', '),
-            ) +
-            ' ' +
-            t.ai.tieDuration +
-            ' — ' +
-            holdText(ties[0].fullHoldQuarters, t) +
-            '.',
-        }
+      ? { pitches, fullHoldQuarters: ties[0].fullHoldQuarters }
       : undefined
   const groups = [...starts.values()]
   return {
     keyPresses,
     tiedChord,
-    pressGroups: groups.slice(0, 8).map(({ bar, offsetQuarters, keys }) => ({
-      bar,
-      offsetQuarters,
-      keys: [...keys.values()].slice(0, 12),
-    })),
-    distinctStartTimes: starts.size,
-    simultaneousKeys: groups
+    simultaneousPressGroups: groups
       .filter((group) => group.keys.size > 1)
-      .slice(0, 4)
-      .map((group) => [...group.keys.values()].slice(0, 12).map((key) => key.pitch)),
+      .slice(0, 8)
+      .map(({ bar, offsetQuarters, keys }) => ({
+        bar,
+        offsetQuarters,
+        keys: [...keys.values()].slice(0, 12),
+      })),
+    distinctStartTimes: starts.size,
     tieChains: ties.length,
     ties: ties.slice(0, 6),
+  }
+}
+
+// The localized card is independent of the facts sent to the model.
+export function tieGuide(score: Score, notes: Note[], lang: Lang, t: Strings) {
+  const facts = playingFacts(score, notes, lang, t)
+  if (!facts) return
+  const chord = facts.tiedChord
+  const tie = facts.ties[0]
+  if (!chord && !(facts.tieChains === 1 && tie.selectedCount === notes.length)) return
+  const a = t.ai
+  const action = chord
+    ? (facts.keyPresses ? a.startChord : a.holdChord).replace('{pitches}', chord.pitches.join(', '))
+    : (facts.keyPresses ? a.startTie : a.continueTie).replace('{pitch}', tie.pitch)
+  return {
+    fromBar: tie.fromBar,
+    toBar: tie.toBar,
+    action: action + ' ' + a.tieDuration + ' — ' + holdText(tie.fullHoldQuarters, t) + '.',
   }
 }
 
@@ -213,20 +267,17 @@ export function context(
       : []
   const at = sign?.bar ?? notes[0]?.bar ?? requested
   const first = notes[0]
-  const detail = notes.slice(0, 24).map((n) => ({
-    bar: n.bar,
-    staff: n.staff,
-    voice: n.voice.slice(0, 16),
-    offsetQuarters: rounded(n.start - score.bars[n.bar - 1].start),
+  const sample = notes.slice(0, 24)
+  const detail = sample.map((n) => ({
     pitch: format(n),
-    written: written(n, t)?.slice(0, 72),
-    quarters: rounded(n.length),
+    ...rhythm(score, n, t),
+    printedAccidental: n.accidental && markName(n.accidental, t),
     tie: n.tieStop ? (n.tieStart ? 'continue' : 'stop') : n.tieStart ? 'start' : undefined,
     slur: n.slur?.slice(0, 32),
-    marks: n.marks?.length ? n.marks.slice(0, 6).map((mark) => mark.slice(0, 32)) : undefined,
+    marks: n.marks?.length ? n.marks.slice(0, 6).map((mark) => markName(mark, t)) : undefined,
   }))
   const nearby =
-    at && !topic?.region
+    at && !topic?.region && !notes.length
       ? score.notes
           .filter((n) => Math.abs(n.bar - at) <= 1 && !notes.includes(n))
           .slice(0, 16)
@@ -265,10 +316,12 @@ export function context(
       bar: sign.bar,
       kind: sign.kind,
       name: sign.title.slice(0, 120),
+      code: sign.code,
       guide: sign.description.slice(0, 460),
     },
     glossary: glossary(question, sign?.code),
     selectionSize: notes.length,
+    relatedRests: restContext(score, sample, t),
     playing: playingFacts(score, notes, lang, t),
     firstNote: first && {
       clef: first.clef?.slice(0, 45),
@@ -288,7 +341,9 @@ export function context(
     data.truncated = true
     if (summary?.length) summary.pop()
     else if (nearby?.length) nearby.length = 0
-    else if (data.playing && data.playing.pressGroups.length > 1) data.playing.pressGroups.pop()
+    else if (data.relatedRests && data.relatedRests.length > 1) data.relatedRests.pop()
+    else if (data.playing && data.playing.simultaneousPressGroups.length > 1)
+      data.playing.simultaneousPressGroups.pop()
     else if (detail.length > 1) detail.pop()
     else if (data.playing?.ties.length) data.playing.ties.pop()
     else if (data.glossary?.length) data.glossary.pop()

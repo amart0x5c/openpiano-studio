@@ -391,17 +391,106 @@
 }
 .messages .reply {
   color: var(--ink);
+  line-height: 1.62;
+  margin: 14px 0 20px;
+  user-select: text;
+}
+.reply :is(h3, h4, h5) {
+  color: var(--ink);
+  font-size: 1.06em;
+  line-height: 1.35;
+  margin: 1.15em 0 0.4em;
+  font-weight: 750;
+}
+.reply h3 {
+  font-size: 1.16em;
+}
+.reply h5 {
+  font-size: 1em;
+}
+.messages .reply p {
+  margin: 0.7em 0;
+  white-space: normal;
 }
 .reply :is(ol, ul) {
-  padding-left: 1.5em;
-  margin: 10px 0;
+  padding-left: 1.55em;
+  margin: 0.7em 0;
+}
+.reply li :is(ol, ul) {
+  margin: 0.35em 0;
+  padding-left: 1.3em;
 }
 .reply li + li {
-  margin-top: 6px;
+  margin-top: 0.35em;
 }
 .reply li::marker {
   color: var(--purple);
   font-weight: 750;
+}
+.reply blockquote {
+  border-left: 3px solid var(--line);
+  margin: 0.8em 0;
+  padding-left: 0.85em;
+}
+.reply hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 1em 0;
+}
+.reply code {
+  font-size: 0.96em;
+  background: #f3f4f9;
+  padding: 0.1em 0.25em;
+  border-radius: 4px;
+}
+.reply pre {
+  background: #f3f4f9;
+  border-radius: 8px;
+  padding: 0.65em;
+  white-space: pre-wrap;
+}
+.reply-table {
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 0.9em 0;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  scrollbar-width: thin;
+}
+.reply-table:focus-visible {
+  outline: 2px solid var(--purple);
+}
+.reply-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.96em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+}
+.reply-table :is(th, td) {
+  padding: 0.55em 0.65em;
+  vertical-align: top;
+  overflow-wrap: break-word;
+  min-width: 4em;
+}
+.reply-table th {
+  background: var(--tint);
+  color: #49389b;
+  font-weight: 700;
+}
+.reply-table td {
+  border-top: 1px solid var(--line);
+}
+.reply-table tr:nth-child(even) {
+  background: #f8f9fc;
+}
+.reply > :first-child,
+.reply li > p:first-child {
+  margin-top: 0;
+}
+.reply > :last-child,
+.reply li > p:last-child {
+  margin-bottom: 0;
 }
 @media (max-width: 1340px) {
   .controls .name-toggle span {

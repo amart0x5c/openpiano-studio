@@ -4,7 +4,7 @@ import { attacks, parsePiece } from '../src/renderer/src/music/score'
 import { expression } from '../src/renderer/src/music/expression'
 import { findings, applyReview } from '../src/renderer/src/music/review'
 import { languages } from '../src/renderer/src/i18n'
-import { context, cropBounds } from '../src/renderer/src/music/context'
+import { context, cropBounds, tieGuide } from '../src/renderer/src/music/context'
 
 const note = (marks = '', staff = 1) =>
   '<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><staff>' +
@@ -120,6 +120,7 @@ test('whole-piece and selection contexts describe actual notes without embedding
   expect(excerpt.detail[0].bar).toBe(2)
   expect(excerpt.detail[0].pitch).toBe('C4')
   expect(excerpt.scope).toBe('selected passage')
+  expect(excerpt.otherNotesByBarStaffPitch).toBeUndefined()
   expect(whole.glossary).toBeUndefined()
   const question = JSON.parse(context(p.title, s, undefined, 'en', 'How do I play F♮ after F♯?'))
   expect(question.glossary).toContainEqual(languages.en.notation.marks.natural)
@@ -132,6 +133,61 @@ test('whole-piece and selection contexts describe actual notes without embedding
     languages.uk.notation.marks.treble,
     languages.uk.notation.marks.bass,
   ])
+})
+
+test('chat gives beat positions, rests and printed marks without prescribing how to count', () => {
+  const rest = '<note><rest/><duration>1</duration><type>eighth</type></note>'
+  const score = parsePiece(
+    piece(
+      '<attributes><divisions>2</divisions><time><beats>3</beats><beat-type>4</beat-type></time></attributes>' +
+        rest +
+        note('<articulations><staccato/></articulations>') +
+        '<note><pitch><step>B</step><alter>-1</alter><octave>3</octave></pitch><duration>3</duration><type>quarter</type><dot/><accidental>flat</accidental></note>' +
+        note() +
+        '<backup><duration>6</duration></backup>' +
+        rest.replace('<rest/>', '<rest/><voice>2</voice>') +
+        rest.replace('</note>', '<staff>2</staff></note>') +
+        rest.replace('<note>', '<note print-object="no">'),
+    ),
+  )
+  const data = JSON.parse(context('Study', score, { notes: score.notes }, 'en'))
+  expect(data.relatedRests).toHaveLength(1)
+  expect(data.relatedRests[0]).toMatchObject({
+    startsAt: 'first half of beat 1',
+    written: 'eighth rest',
+    durationBeats: 0.5,
+  })
+  expect(data.pulse).toBeUndefined()
+  expect(data.staccato).toBeUndefined()
+  const localized = JSON.parse(context('Study', score, { notes: score.notes }, 'uk'))
+  expect(localized.detail[0].marks).toEqual([languages.uk.notation.marks.staccato[0]])
+  expect(localized.detail[0].pitch).not.toBe(data.detail[0].pitch)
+  expect(localized.detail[1].printedAccidental).toBe(languages.uk.notation.marks.flat[0])
+  expect(data.detail[0]).toMatchObject({
+    startsAt: 'second half of beat 1',
+    durationBeats: 0.5,
+    written: 'eighth',
+    marks: ['Staccato'],
+  })
+  expect(data.detail[1]).toMatchObject({
+    startsAt: 'beat 2',
+    written: 'dotted quarter',
+    printedAccidental: languages.en.notation.marks.flat[0],
+  })
+  expect(data.selectionSize).toBe(3)
+  expect(data.playing.keyPresses).toBe(3)
+  const last = JSON.parse(context('Study', score, { notes: score.notes.slice(1) }, 'en'))
+  expect(last.relatedRests).toBeUndefined()
+  expect(last.staccato).toBeUndefined()
+})
+
+test('an offset alone is not a rest and an incomplete bar has no assumed count', () => {
+  const s = parsePiece(piece('<forward><duration>1</duration></forward>' + note()))
+  const data = JSON.parse(context('Study', s, { notes: s.notes }, 'uk'))
+  expect(data.relatedRests).toBeUndefined()
+  expect(data.detail[0].startsAt).toBeUndefined()
+  expect(data.detail[0].offsetQuarters).toBe(1)
+  expect(data.pulse).toBeUndefined()
 })
 
 test('chat explains the same written rhythm with and without a tie or a slur', () => {
@@ -169,11 +225,15 @@ test('chat explains the same written rhythm with and without a tie or a slur', (
     if (kind === 'slur') expect(c.detail[0].slur).toBe('start')
     if (kind !== 'tie') continue
     expect(c.playing.ties[0]).toMatchObject({ fullHoldQuarters: 2.5, written: ['eighth', 'half'] })
+    expect(c.playing.ties[0].endsAtBarline).toBe(true)
+    expect(c.playing.ties[0].action).toBeUndefined()
     const tail = JSON.parse(context('Test', s, { notes: [s.notes[1]] }, 'en'))
     const localized = JSON.parse(context('Test', s, { notes: s.notes }, 'en', '', 70, languages.uk))
     expect(localized.playing.ties[0].written).toEqual(['восьма', 'половинна'])
-    expect(localized.playing.ties[0].action).toContain('2,5 чверті')
     expect(localized.playing.ties[0].pitch).toBe('E4')
+    const card = tieGuide(s, s.notes, 'en', languages.uk)
+    expect(card?.action).toContain('2,5 чверті')
+    expect(card?.action).toContain('E4')
     expect(tail.playing.keyPresses).toBe(0)
     expect(tail.playing.ties[0].continuesOutsideSelection).toBe(true)
     const sign = {
@@ -205,12 +265,12 @@ test('chords, ties between pages, meter changes and long selections keep their s
   expect(c.playing).toMatchObject({
     keyPresses: 2,
     distinctStartTimes: 1,
-    simultaneousKeys: [['C4', 'G4']],
+    simultaneousPressGroups: [{ keys: [{ pitch: 'C4' }, { pitch: 'G4' }] }],
   })
   expect(c.playing.ties[0]).toMatchObject({ fromBar: 1, toBar: 2, fullHoldQuarters: 2 })
   expect(c.playing.tiedChord).toBeUndefined()
   expect(
-    c.playing.pressGroups[0].keys.map((k: { holdQuarters: number }) => k.holdQuarters),
+    c.playing.simultaneousPressGroups[0].keys.map((k: { holdQuarters: number }) => k.holdQuarters),
   ).toEqual([2, 1])
   expect(JSON.parse(context('Test', s, { notes: [s.notes[2]] }, 'en')).meter).toBe('6/8')
   const long = parsePiece(piece(note().repeat(100)))
@@ -230,10 +290,16 @@ test('a tied chord has one shared instruction, even when only the continuation i
   }
   const score = parsePiece(piece(chord('start') + chord('stop')))
   const all = JSON.parse(context('Test', score, { notes: score.notes }, 'en')).playing
-  expect(all.pressGroups).toHaveLength(1)
-  expect(all.tiedChord.action).toContain('Press C4, E4 together once')
+  expect(all.simultaneousPressGroups).toHaveLength(1)
+  expect(all.tiedChord).toEqual({ pitches: ['C4', 'E4'], fullHoldQuarters: 2 })
+  expect(tieGuide(score, score.notes, 'en', languages.en)?.action).toContain(
+    'Press C4, E4 together once',
+  )
   const last = JSON.parse(context('Test', score, { notes: score.notes.slice(2) }, 'en')).playing
-  expect(last.tiedChord.action).toContain('Keep holding C4, E4')
+  expect(last.tiedChord.action).toBeUndefined()
+  expect(tieGuide(score, score.notes.slice(2), 'en', languages.en)?.action).toContain(
+    'Keep holding C4, E4',
+  )
   expect(last.keyPresses).toBe(0)
 })
 

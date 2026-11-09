@@ -1,22 +1,25 @@
 import type { Piece } from '../../../shared/studio'
 
-export type Note = {
-  id: string
+export type RhythmEvent = {
   bar: number
   staff: number
+  voice: string
   start: number
   length: number
+  written?: string
+}
+export type Note = RhythmEvent & {
+  id: string
   midi: number
   step: number
   alter: number
   octave: number
   tieStart: boolean
   tieStop: boolean
-  written?: string
+  accidental?: string
   slur?: string
   clef?: string
   fifths?: number
-  voice: string
   marks?: string[]
   point?: [number, number]
 }
@@ -37,6 +40,7 @@ export type Direction = {
 }
 export type Score = {
   directions: Direction[]
+  rests: RhythmEvent[]
   pages: { xml: string; image?: string; notes: Note[] }[]
   notes: Note[]
   bars: Bar[]
@@ -56,6 +60,7 @@ export function readXML(xml: string) {
 
 export function parsePiece(piece: Piece): Score {
   const directions: Direction[] = []
+  const rests: RhythmEvent[] = []
   const bars: Bar[] = []
   const notes: Note[] = []
   let duration = 0,
@@ -179,8 +184,31 @@ export function parsePiece(piece: Piece): Score {
               bar: bar.number,
               number: '1',
             })
+          if (el.querySelector('grace') || !length) continue
+          const staff =
+            parts.length === 1 ? Number(el.querySelector('staff')?.textContent || 1) : part + 1
+          const type = el.querySelector('type')?.textContent
+          const dots = el.querySelectorAll('dot').length
+          const actual = el.querySelector('actual-notes')?.textContent
+          const normal = el.querySelector('normal-notes')?.textContent
+          const rhythm: RhythmEvent = {
+            bar: bar.number,
+            start: duration + onset,
+            length,
+            staff,
+            voice: el.querySelector('voice')?.textContent || '1',
+            written: type
+              ? 'dotted '.repeat(Math.min(3, dots)) +
+                type +
+                (actual && normal ? ' (' + actual + ' in the time of ' + normal + ')' : '')
+              : undefined,
+          }
+          if (el.querySelector('rest')) {
+            if (el.getAttribute('print-object') !== 'no') rests.push(rhythm)
+            continue
+          }
           const pitch = el.querySelector('pitch')
-          if (!pitch || el.querySelector('grace') || !length) continue
+          if (!pitch) continue
           const step = 'CDEFGAB'.indexOf(pitch.querySelector('step')?.textContent || '?')
           const alter = Number(pitch.querySelector('alter')?.textContent || 0)
           const octave = Number(pitch.querySelector('octave')?.textContent)
@@ -194,37 +222,23 @@ export function parsePiece(piece: Piece): Score {
           )
             throw Error('Invalid pitch')
           const id = `op-${pageIndex}-${++localId}`
-          const staff =
-            parts.length === 1 ? Number(el.querySelector('staff')?.textContent || 1) : part + 1
-          const type = el.querySelector('type')?.textContent
-          const dots = el.querySelectorAll('dot').length
-          const actual = el.querySelector('actual-notes')?.textContent
-          const normal = el.querySelector('normal-notes')?.textContent
           const slurs = Array.from(el.querySelectorAll('slur'), (s) => s.getAttribute('type'))
           el.setAttribute('id', id)
           const coord = Array.from(el.childNodes)
             .find((n) => n.nodeType === 8 && n.nodeValue?.includes('imgpos'))
             ?.nodeValue?.match(/imgpos:\s*(\d+),\s*(\d+)/)
           const note: Note = {
+            ...rhythm,
             id,
             marks,
             midi,
             step,
             alter,
             octave,
-            bar: bar.number,
-            start: duration + onset,
-            length,
-            staff,
+            accidental: el.querySelector('accidental')?.textContent || undefined,
             clef: clefs.get(staff),
             fifths: fifths.get(staff) ?? fifths.get(0),
-            written: type
-              ? (dots ? 'dotted '.repeat(Math.min(3, dots)) : '') +
-                type +
-                (actual && normal ? ' (' + actual + ' in the time of ' + normal + ')' : '')
-              : undefined,
             slur: slurs.join('+') || undefined,
-            voice: el.querySelector('voice')?.textContent || '1',
             tieStart: !!el.querySelector('tie[type="start"],tied[type="start"]'),
             tieStop: !!el.querySelector('tie[type="stop"],tied[type="stop"]'),
             point: coord ? [Number(coord[1]), Number(coord[2])] : undefined,
@@ -247,6 +261,7 @@ export function parsePiece(piece: Piece): Score {
   notes.sort((a, b) => a.start - b.start || a.midi - b.midi)
   return {
     pages,
+    rests,
     directions: directions.sort((a, b) => a.at - b.at),
     notes,
     bars,
