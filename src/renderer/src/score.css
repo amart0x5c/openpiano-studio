@@ -142,10 +142,15 @@
   touch-action: none;
   user-select: none;
   cursor: crosshair;
+  overflow-anchor: none;
   scrollbar-gutter: stable both-edges;
   scrollbar-width: thin;
   scrollbar-color: #d4d7e4 transparent;
   container-type: inline-size;
+}
+.paper-scroll.panning,
+.paper-scroll.panning * {
+  cursor: grabbing;
 }
 .center {
   flex: 1;

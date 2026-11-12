@@ -5,8 +5,13 @@ import { readFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 
-const packaged = process.argv.includes('--portable')
-const base = packaged ? 'release/OpenPianoStudio' : '.studio'
+const stage = process.argv.includes('--stage')
+const packaged = stage || process.argv.includes('--portable')
+const base = stage
+  ? '.studio/stage/OpenPianoStudio'
+  : packaged
+    ? 'release/OpenPianoStudio'
+    : '.studio'
 const app = await electron.launch({
   executablePath: resolve(
     packaged ? base + '/OpenPianoStudio.exe' : 'node_modules/electron/dist/electron.exe',
@@ -72,6 +77,16 @@ try {
   await find('.page:last-child .hit').last().click()
   assert.equal(await find('.page:last-child .hit.selected').count(), 1)
   if (!process.argv.includes('--baseline')) {
+    const custom = 'Explain the rhythm first.'
+    await find('[data-nav=settings]').click()
+    await find('[data-section=assistant]').click()
+    const editor = find('#chat-instruction')
+    const defaults = await editor.inputValue()
+    assert.match(defaults, /OpenPiano Studio/)
+    if (process.argv.includes('--capture')) await w.screenshot({ path: '.studio/instruction.png' })
+    await editor.fill(custom)
+    await find('.instruction-editor .primary').click()
+    await find('[data-nav=session]').click()
     // Capture the final IPC payload without running a model or sending anything externally.
     const state = await w.evaluate(() => window.studio.aiStatus())
     await app.evaluate(
@@ -138,6 +153,7 @@ try {
     await find('.reply strong').waitFor()
     assert.equal(await find('.reply ol li').count(), 2)
     const q = await app.evaluate(() => globalThis.testRequest)
+    assert.equal(q.instruction, custom)
     assert.equal(q.image, src)
     assert.deepEqual(
       JSON.parse(q.context).detail.map((n) => n.staff),
@@ -145,10 +161,17 @@ try {
     )
     assert.equal(JSON.parse(q.context).otherNotesByBarStaffPitch, undefined)
     assert.equal(JSON.parse(q.context).selectionSize, await find('.hit.selected').count())
+    await find('[data-nav=settings]').click()
+    await find('[data-section=assistant]').click()
+    assert.equal(await editor.inputValue(), custom)
+    await find('.instruction-editor .chip').click()
+    assert.equal(await editor.inputValue(), defaults)
+    await find('[data-nav=session]').click()
     await find('.assistant textarea').fill('Why should I release the key?')
     await find('.assistant form button').click()
     await find('.reply').nth(1).waitFor()
     const followup = await app.evaluate(() => globalThis.testRequest)
+    assert.equal(followup.instruction, undefined)
     assert.equal(followup.question, 'Why should I release the key?')
     assert.equal(followup.image, src)
     assert.deepEqual(followup.history, [

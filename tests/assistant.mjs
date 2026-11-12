@@ -7,8 +7,13 @@ import { link, rm } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 const all = process.argv.includes('--catalog')
 const real = all || process.argv.includes('--models')
-const portable = process.argv.includes('--portable')
-const base = portable ? 'release/OpenPianoStudio' : '.studio'
+const stage = process.argv.includes('--stage')
+const portable = stage || process.argv.includes('--portable')
+const base = stage
+  ? '.studio/stage/OpenPianoStudio'
+  : portable
+    ? 'release/OpenPianoStudio'
+    : '.studio'
 const app = await electron.launch({
   executablePath: resolve(
     portable ? base + '/OpenPianoStudio.exe' : 'node_modules/electron/dist/electron.exe',

@@ -53,11 +53,15 @@ function play(midi: number, at: number, length: number, gain: number, destinatio
     env = audio.createGain()
   src.buffer = sample(midi)
   env.gain.setValueAtTime(gain, at)
-  env.gain.setTargetAtTime(0, at + Math.max(0.06, length - 0.04), 0.055)
+  function release(end: number) {
+    env.gain.cancelScheduledValues(at + 0.001)
+    env.gain.setTargetAtTime(0, Math.max(at + 0.06, end - 0.04), 0.055)
+    src.stop(end + 0.32)
+  }
   src.connect(env).connect(destination)
   src.start(at)
-  src.stop(at + length + 0.32)
-  return src
+  release(at + length)
+  return { src, release }
 }
 export function preview(midis: number[]) {
   const now = context().currentTime
@@ -79,7 +83,7 @@ export function previewNotes(
   const sources = notes.map((note) => {
     const span = { start: note.start, end: score.duration }
     const { gain, until } = style.sound({ note, at: note.start, length: note.length }, span)
-    const source = play(
+    const { src: source } = play(
       note.midi,
       now,
       Math.min(3, (style.clock(span).elapsed(until) * 60) / bpm),
@@ -104,7 +108,7 @@ export function previewNotes(
 type Options = {
   score: Score
   notes: Note[]
-  bpm: number
+  tempo: () => number
   start: number
   range: Span | null
   loop: boolean
@@ -114,8 +118,13 @@ export function perform(options: Options, frame: (beat: number) => void, end: ()
   const ctx = context()
   const bus = ctx.createGain()
   bus.connect(master)
-  const { score, bpm, notes, range, loop, click } = options
-  const sec = 60 / bpm
+  const { score, tempo, notes, range, loop, click } = options
+  let sec = 60 / tempo()
+  // Keep track only of sounding notes and the short look-ahead queue.
+  const scheduled = new Map<
+    AudioScheduledSourceNode,
+    { at: number; until?: number; release?: (end: number) => void }
+  >()
   const full = range || { start: 0, end: score.duration }
   let path = passages(score, options.start, range)
   let index = 0,
@@ -131,9 +140,28 @@ export function perform(options: Options, frame: (beat: number) => void, end: ()
     bus.gain.setTargetAtTime(0, ctx.currentTime, 0.008)
     setTimeout(() => bus.disconnect(), 100)
   }
+  function retime(now: number, seconds: number) {
+    // Keep the current repeat pass and elapsed fraction of any fermata.
+    const elapsed = (now - origin) / sec
+    origin = now - elapsed * seconds
+    sec = seconds
+    for (const [node, event] of scheduled) {
+      if (event.at > now) {
+        node.stop()
+        scheduled.delete(node)
+      } else if (event.until !== undefined && event.until > elapsed) {
+        event.release?.(origin + event.until * sec)
+      }
+    }
+    // Requeue only attacks that haven't sounded yet, without striking held notes again.
+    while (next > 0 && clock.elapsed(events[next - 1].at) > elapsed) next--
+    while (beat > Math.ceil(path[index].start) && clock.elapsed(beat - 1) > elapsed) beat--
+  }
   function tick() {
     let part = path[index]
     const now = ctx.currentTime
+    const seconds = 60 / tempo()
+    if (seconds !== sec) retime(now, seconds)
     if (now >= origin + clock.elapsed(part.end) * sec) {
       origin += clock.elapsed(part.end) * sec
       index++
@@ -146,6 +174,7 @@ export function perform(options: Options, frame: (beat: number) => void, end: ()
         path = passages(score, full.start, range)
         index = 0
       }
+      scheduled.clear()
       part = path[index]
       clock = style.clock(part)
       events = attacks(notes, part)
@@ -157,13 +186,18 @@ export function perform(options: Options, frame: (beat: number) => void, end: ()
     while (next < events.length && events[next].at < horizon) {
       const e = events[next++]
       const { until, gain } = style.sound(e, part)
-      play(
+      const at = origin + clock.elapsed(e.at) * sec
+      const { src, release } = play(
         e.note.midi,
-        origin + clock.elapsed(e.at) * sec,
+        at,
         (clock.elapsed(until) - clock.elapsed(e.at)) * sec,
         gain,
         bus,
       )
+      scheduled.set(src, { at, until: clock.elapsed(until), release })
+      src.onended = () => {
+        scheduled.delete(src)
+      }
     }
     while (click && beat < horizon && beat < part.end) {
       const at = origin + clock.elapsed(beat) * sec
@@ -175,6 +209,10 @@ export function perform(options: Options, frame: (beat: number) => void, end: ()
       osc.connect(g).connect(bus)
       osc.start(at)
       osc.stop(at + 0.05)
+      scheduled.set(osc, { at })
+      osc.onended = () => {
+        scheduled.delete(osc)
+      }
       beat++
     }
     frame(Math.max(position, part.start))

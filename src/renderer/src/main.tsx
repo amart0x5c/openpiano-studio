@@ -15,6 +15,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Trash2,
+  Pencil,
 } from 'lucide-react'
 import { Settings, loadPreferences, type Configure } from './ui/Settings'
 import { Activity } from './ui/Activity'
@@ -26,13 +27,14 @@ import './style.css'
 import { languages, type Lang } from './i18n'
 import type { Entry, Piece, StudioInfo } from '../../shared/studio'
 import { parsePiece } from './music/score'
+import { lastSession, type LastSession } from './ui/session'
 import { Player } from './ui/Player'
 import { Import } from './ui/Import'
 import xml from '../../../docs/research/reference.musicxml?raw'
 import image from '../../../docs/research/piano.png'
 
 const demoPiece = { title: 'First Light', pages: [{ xml, image }] }
-type DialogKind = 'welcome' | 'import' | 'delete-piece' | null
+type DialogKind = 'welcome' | 'import' | 'delete-piece' | 'rename-piece' | null
 
 function Mark() {
   return (
@@ -58,7 +60,15 @@ type Section = (typeof destinations)[number][0]
 export type Mode = 'study' | 'train' | 'perform'
 const unavailable = new Set<Section | Mode>(['train', 'perform', 'exercises'])
 
-function App({ initial }: { initial: StudioInfo }) {
+function App({
+  initial,
+  restored,
+  music,
+}: {
+  initial: StudioInfo
+  restored?: LastSession
+  music: Piece
+}) {
   const [info, setInfo] = useState(initial)
   const [lang, setLang] = useState<Lang>(() =>
     localStorage.language === 'uk' || (!localStorage.language && initial.locale.startsWith('uk'))
@@ -73,16 +83,19 @@ function App({ initial }: { initial: StudioInfo }) {
   const [section, setSection] = useState<Section>('session')
   const [components, openComponents] = useState(false)
   const [mode, setMode] = useState<Mode>('study')
-  const [pieceId, setPieceId] = useState('demo')
+  const [pieceId, setPieceId] = useState(restored?.id ?? 'demo')
   const [exercise, setExercise] = useState<Exercise>()
   const [journal, setJournal] = useState<Journal>({ exercises: [], playback: {} })
   const [modal, show] = useState<DialogKind>(localStorage.ready ? null : 'welcome')
   const dialog = useRef<HTMLDialogElement>(null)
   const [entries, setEntries] = useState<Entry[]>([])
-  const [removing, setRemoving] = useState<Entry>()
-  const [deleting, setDeleting] = useState(false)
+  const [target, setTarget] = useState<Entry>()
+  const [name, setName] = useState('')
+  const [displayTitle, setDisplayTitle] = useState(music.title)
+  const menu = useRef<HTMLDivElement>(null)
+  const [saving, setSaving] = useState(false)
   const [focus, setFocus] = useState(false)
-  const [piece, setPiece] = useState<Piece>(demoPiece)
+  const [piece, setPiece] = useState<Piece>(music)
   const [current, setCurrent] = useState(0)
   const [files, setFiles] = useState<File[]>([])
   const [error, setError] = useState('')
@@ -96,8 +109,10 @@ function App({ initial }: { initial: StudioInfo }) {
     localStorage.language = lang
   }, [lang])
   useEffect(() => {
-    if (modal) dialog.current?.showModal()
-    else dialog.current?.close()
+    if (modal) {
+      dialog.current?.showModal()
+      if (modal === 'rename-piece') dialog.current?.querySelector('input')?.select()
+    } else dialog.current?.close()
   }, [modal])
 
   function reportError() {
@@ -140,13 +155,14 @@ function App({ initial }: { initial: StudioInfo }) {
   function close() {
     if (modal === 'welcome') localStorage.ready = '1'
     show(null)
-    setRemoving(undefined)
+    setTarget(undefined)
     setFiles([])
     setError('')
   }
   function open(next: Piece, id: string, exercise?: Exercise) {
     if (exercise && unavailable.has('train')) return
     setPiece(next)
+    setDisplayTitle(next.title)
     setCurrent((i) => i + 1)
     setPieceId(id)
     setExercise(exercise)
@@ -167,11 +183,32 @@ function App({ initial }: { initial: StudioInfo }) {
       setError(t.noScore)
     }
   }
-  async function deletePiece() {
-    if (!removing || deleting) return
-    setDeleting(true)
+  function editEntry(entry: Entry, kind: 'rename-piece' | 'delete-piece') {
+    menu.current?.hidePopover()
+    setError('')
+    setTarget(entry)
+    setName(entry.title)
+    show(kind)
+  }
+  async function renamePiece() {
+    if (!target || saving || !name.trim()) return
+    setSaving(true)
     try {
-      const id = removing.id
+      const updated = await window.studio.renamePiece(target.id, name)
+      setEntries((items) => items.map((item) => (item.id === updated.id ? updated : item)))
+      if (pieceId === updated.id) setDisplayTitle(updated.title)
+      close()
+    } catch {
+      setError(t.renameFailed)
+    } finally {
+      setSaving(false)
+    }
+  }
+  async function deletePiece() {
+    if (!target || saving) return
+    setSaving(true)
+    try {
+      const id = target.id
       setJournal(await window.studio.removePiece(id))
       setEntries((items) => items.filter((e) => e.id !== id))
       if (id === pieceId) {
@@ -181,7 +218,7 @@ function App({ initial }: { initial: StudioInfo }) {
     } catch {
       setError(t.deleteFailed)
     } finally {
-      setDeleting(false)
+      setSaving(false)
     }
   }
   async function saveExercise(item: Exercise, remove = false) {
@@ -303,6 +340,8 @@ function App({ initial }: { initial: StudioInfo }) {
           <div className="player" hidden={section !== 'session'}>
             <Player
               key={current}
+              restored={current === 0 ? restored : undefined}
+              title={displayTitle}
               {...{ piece, pieceId, t, prefs, configure, focus, mode, exercise, saveExercise }}
               onPractice={unavailable.has('train') ? undefined : () => setMode('train')}
               demo={piece === demoPiece}
@@ -316,7 +355,22 @@ function App({ initial }: { initial: StudioInfo }) {
             <main className="library page-content">
               <h1>{t.library}</h1>
               {[{ id: 'demo', title: t.demo, date: 0, pageCount: 1 }, ...entries].map((e) => (
-                <div className="library-entry" key={e.id}>
+                <div
+                  className="library-entry"
+                  key={e.id}
+                  onContextMenu={(event) => {
+                    if (e.id === 'demo') return
+                    event.preventDefault()
+                    setTarget(e)
+                    const popup = menu.current!
+                    popup.showPopover()
+                    popup.style.left =
+                      Math.min(event.clientX, innerWidth - popup.offsetWidth - 8) + 'px'
+                    popup.style.top =
+                      Math.min(event.clientY, innerHeight - popup.offsetHeight - 8) + 'px'
+                    popup.querySelector('button')?.focus()
+                  }}
+                >
                   <button className="open-piece" onClick={() => reopen(e.id)}>
                     {e.id === 'demo' ? <Mark /> : <Music2 />}
                     <div>
@@ -335,21 +389,37 @@ function App({ initial }: { initial: StudioInfo }) {
                     <ChevronRight />
                   </button>
                   {e.id !== 'demo' && (
-                    <button
-                      className="remove-piece"
-                      title={t.deletePiece}
-                      aria-label={t.deletePiece + ' · ' + e.title}
-                      onClick={() => {
-                        setError('')
-                        setRemoving(e)
-                        show('delete-piece')
-                      }}
-                    >
-                      <Trash2 />
-                    </button>
+                    <>
+                      <button
+                        className="edit-piece"
+                        title={t.renamePiece}
+                        aria-label={t.renamePiece + ' · ' + e.title}
+                        onClick={() => editEntry(e, 'rename-piece')}
+                      >
+                        <Pencil />
+                      </button>
+                      <button
+                        className="remove-piece"
+                        title={t.deletePiece}
+                        aria-label={t.deletePiece + ' · ' + e.title}
+                        onClick={() => editEntry(e, 'delete-piece')}
+                      >
+                        <Trash2 />
+                      </button>
+                    </>
                   )}
                 </div>
               ))}
+              <div className="library-menu" popover="auto" ref={menu}>
+                <button onClick={() => target && editEntry(target, 'rename-piece')}>
+                  <Pencil />
+                  {t.renamePiece}
+                </button>
+                <button onClick={() => target && editEntry(target, 'delete-piece')}>
+                  <Trash2 />
+                  {t.deletePiece}
+                </button>
+              </div>
               {!entries.length && <p>{t.empty}</p>}
             </main>
           )}
@@ -378,25 +448,56 @@ function App({ initial }: { initial: StudioInfo }) {
           aria-labelledby="dialog-heading"
           onCancel={(e) => {
             e.preventDefault()
-            if (modal !== 'welcome' && !deleting) close()
+            if (modal !== 'welcome' && !saving) close()
           }}
         >
-          {modal !== 'welcome' && modal !== 'delete-piece' && (
+          {modal !== 'welcome' && modal !== 'delete-piece' && modal !== 'rename-piece' && (
             <button className="close" title={t.close} onClick={close}>
               <X />
             </button>
           )}
-          {modal === 'delete-piece' && removing && (
+          {modal === 'rename-piece' && target && (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault()
+                void renamePiece()
+              }}
+            >
+              <h2 id="dialog-heading">{t.renameTitle}</h2>
+              <label>
+                {t.pieceTitle}
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  maxLength={200}
+                  disabled={saving}
+                />
+              </label>
+              {error && <p role="alert">{error}</p>}
+              <footer>
+                <button type="button" className="chip" disabled={saving} onClick={close}>
+                  {t.cancel}
+                </button>
+                <button
+                  className="primary"
+                  disabled={saving || !name.trim() || name.trim() === target.title}
+                >
+                  {t.saveChanges}
+                </button>
+              </footer>
+            </form>
+          )}
+          {modal === 'delete-piece' && target && (
             <>
               <h2 id="dialog-heading">{t.deleteTitle}</h2>
-              <strong>{removing.title}</strong>
+              <strong>{target.title}</strong>
               <p>{t.deleteHint}</p>
               {error && <p role="alert">{error}</p>}
               <footer>
-                <button className="chip" disabled={deleting} onClick={close}>
+                <button className="chip" disabled={saving} onClick={close}>
                   {t.cancel}
                 </button>
-                <button className="confirm-delete" disabled={deleting} onClick={deletePiece}>
+                <button className="confirm-delete" disabled={saving} onClick={deletePiece}>
                   <Trash2 /> {t.deletePiece}
                 </button>
               </footer>
@@ -437,6 +538,20 @@ function App({ initial }: { initial: StudioInfo }) {
     </Setup.Provider>
   )
 }
-window.studio
-  .info()
-  .then((initial) => createRoot(document.getElementById('root')!).render(<App initial={initial} />))
+async function start() {
+  const initial = await window.studio.info()
+  let restored = lastSession()
+  let music: Piece = demoPiece
+  if (restored && restored.id !== 'demo') {
+    try {
+      const last = await window.studio.load(restored.id)
+      parsePiece(last)
+      music = last
+    } catch {
+      // An external workspace can be offline, or the piece may have been removed.
+      restored = undefined
+    }
+  }
+  createRoot(document.getElementById('root')!).render(<App {...{ initial, restored, music }} />)
+}
+void start()

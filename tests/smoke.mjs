@@ -60,6 +60,62 @@ try {
   )
   await capture('practice')
   const nav = (id) => click('[data-nav=' + id + ']')
+  // Each zoom step should leave the same point in the music under the mouse.
+  async function checkPaper(panel) {
+    const bounds = await panel.boundingBox()
+    const x = Math.floor(bounds.x + bounds.width * 0.45),
+      y = Math.floor(bounds.y + bounds.height * 0.4)
+    const atPointer = () =>
+      panel
+        .locator('.paper')
+        .first()
+        .evaluate(
+          (el, [x, y]) => {
+            const r = el.getBoundingClientRect()
+            return [(x - r.left) / r.width, (y - r.top) / r.height]
+          },
+          [x, y],
+        )
+    const before = await atPointer()
+    const startZoom = parseInt(await find('.zoom').innerText())
+    await w.mouse.move(x, y)
+    await w.keyboard.down('Control')
+    await w.mouse.wheel(0, -100)
+    await w.keyboard.up('Control')
+    await w.waitForFunction(
+      (target) => parseInt(document.querySelector('.zoom').innerText) === target,
+      startZoom + 10,
+    )
+    const after = await atPointer()
+    assert.ok(
+      before.every((n, i) => Math.abs(n - after[i]) < 0.005),
+      JSON.stringify({ before, after }),
+    )
+    const scroll = () => panel.evaluate((el) => [el.scrollLeft, el.scrollTop])
+    const origin = await scroll()
+    await w.mouse.down({ button: 'right' })
+    assert.equal(await panel.evaluate((el) => getComputedStyle(el).cursor), 'grabbing')
+    await w.mouse.move(x - 22, y - 32, { steps: 4 })
+    await w.mouse.up({ button: 'right' })
+    const moved = await scroll()
+    assert.ok(
+      moved[0] > origin[0] + 15 && moved[1] > origin[1] + 20,
+      JSON.stringify({ origin, moved }),
+    )
+    assert.equal(await find('.panning,.marquee:not([hidden])').count(), 0)
+  }
+  await checkPaper(find('.paper-scroll'))
+  await click('.segmented button:nth-child(2)')
+  await find('.paper img').waitFor()
+  await checkPaper(find('.paper-scroll'))
+  await click('.segmented button:last-child')
+  await find('.paper-scroll').last().locator('.hit').first().waitFor()
+  await checkPaper(find('.paper-scroll').first())
+  await checkPaper(find('.paper-scroll').last())
+  assert.equal(await find('.hit.selected,.crop').count(), 0)
+  await click('.segmented button:first-child')
+  await click('.zoom')
+  console.log('Zoom and pan passed')
   // Simulate a workspace with a saved exercise from 0.2.0.
   const previousExercise = { pieceId: 'demo', first: 5, last: 7, tempo: 75, staff: 1 }
   await w.evaluate((item) => window.studio.exercise(item, false), previousExercise)
@@ -81,6 +137,26 @@ try {
   const at = async () => Number(await find('.track input').inputValue())
   const activeKeys = () =>
     find('.key.active').evaluateAll((keys) => keys.map((el) => Number(el.dataset.midi)))
+  const rate = find('.speed')
+  await rate.selectOption('0.5')
+  assert.equal(await find('.scrubber span').last().innerText(), '1:04')
+  assert.equal(await find('.tempo button').nth(1).innerText().then(parseFloat), 90)
+  await click('.play')
+  await w.waitForFunction(() => +document.querySelector('.track input').value >= 0.15)
+  const slowStart = await at()
+  await w.waitForTimeout(550)
+  const slowDelta = (await at()) - slowStart
+  assert.ok(slowDelta > 0.27 && slowDelta < 0.62, '0.5x beat change ' + slowDelta)
+  await rate.selectOption('2')
+  assert.equal(await find('.scrubber span').last().innerText(), '0:16')
+  const fastStart = await at()
+  assert.ok(fastStart >= slowStart)
+  await w.waitForTimeout(550)
+  const fastDelta = (await at()) - fastStart
+  assert.ok(fastDelta > 1.15 && fastDelta < 2.3, '2x beat change ' + fastDelta)
+  console.log('Live speed in beats per 550 ms', { slowDelta, fastDelta })
+  await click('.restart')
+  await rate.selectOption('1')
   await click('.play')
   await w.waitForFunction(() => +document.querySelector('.track input').value >= 1.08)
   await click('.play')
@@ -232,6 +308,17 @@ try {
   await find('.library .remove-piece').first().waitFor()
   assert.equal(await find('.library .remove-piece').count(), 1)
   await capture('library-entries')
+  assert.equal(await find('.library .edit-piece').count(), 1)
+  await find('.library .open-piece').nth(1).click({ button: 'right' })
+  await click('.library-menu button')
+  await capture('rename')
+  const title = find('.rename-piece input')
+  await title.fill('   ')
+  assert.ok(await find('.rename-piece .primary').isDisabled())
+  await title.fill('Repeat study')
+  await title.press('Enter')
+  await find('dialog').waitFor({ state: 'hidden' })
+  assert.equal(await find('.piece-title h1').textContent(), 'Repeat study')
   await click('.library .remove-piece')
   await find('dialog.delete-piece').waitFor()
   await capture('library-delete')
@@ -239,6 +326,31 @@ try {
   await find('dialog').waitFor({ state: 'hidden' })
   assert.equal((await w.evaluate(() => window.studio.list())).length, 1)
   await find('.library .open-piece').nth(1).click()
+  await click('.controls .zoom + button')
+  await click('.next-event')
+  const resumeBeat = await at()
+  const panel = find('.paper-scroll')
+  await panel.evaluate((el) => el.scrollTo(42, 127))
+  await w.waitForFunction(() => document.querySelector('.paper-scroll').scrollTop === 127)
+  await w.reload()
+  await find('.hit').first().waitFor()
+  assert.equal(await find('.piece-title h1').innerText(), 'Repeat study')
+  assert.equal(await find('.zoom').innerText(), '110%')
+  assert.equal(await at(), resumeBeat)
+  assert.equal(await find('.play .lucide-play').count(), 1)
+  assert.deepEqual(await panel.evaluate((el) => [el.scrollLeft, el.scrollTop]), [42, 127])
+  await nav('settings')
+  await find('input[role=switch]').first().uncheck()
+  await w.reload()
+  await find('.hit').first().waitFor()
+  assert.notEqual(await find('.piece-title h1').innerText(), 'Repeat study')
+  assert.equal(await find('.zoom').innerText(), '100%')
+  assert.equal(await w.evaluate(() => localStorage.getItem('lastSession')), null)
+  await nav('settings')
+  await find('input[role=switch]').first().check()
+  await nav('library')
+  await find('.library .open-piece').nth(1).click()
+  console.log('Rename, session restore and opt-out passed')
   if (process.argv.includes('--scan')) {
     assert.ok(profile.engine)
     await click('header .primary')
@@ -266,6 +378,28 @@ try {
       await find('.paper-scroll:first-child .hit').count(),
     )
     await capture('recognized')
+    await click('.controls .zoom + button')
+    const panels = find('.paper-scroll')
+    await panels.evaluateAll((els) => els.forEach((el, i) => el.scrollTo(15 + i * 10, 90 + i * 60)))
+    const offsets = () =>
+      panels.evaluateAll((els) => els.map((el) => [el.scrollLeft, el.scrollTop]))
+    await w.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))),
+        ),
+    )
+    const savedOffsets = await offsets()
+    assert.deepEqual(savedOffsets, [
+      [15, 90],
+      [25, 150],
+    ])
+    await w.reload()
+    await w.waitForFunction(
+      () => document.querySelectorAll('.paper-scroll:last-child .hit').length > 100,
+    )
+    assert.deepEqual(await offsets(), savedOffsets)
+    console.log('Both panels restored')
     await find('.track input').press('End')
     await w.waitForFunction(() =>
       [...document.querySelectorAll('.paper-scroll')].every(
@@ -292,6 +426,18 @@ try {
   assert.equal(await find('.library-entry').first().locator('.tag').count(), 1)
   await nav('session')
   await w.waitForFunction(() => document.querySelectorAll('.hit').length === 96)
+  // Simulate an entry removed while the app was closed.
+  const offline = await w.evaluate(
+    (xml) => window.studio.save({ title: 'Unavailable', pages: [{ xml }] }),
+    scoreXml,
+  )
+  await nav('library')
+  await find('.library .open-piece').filter({ hasText: 'Unavailable' }).click()
+  await click('.controls .zoom + button')
+  await w.evaluate((id) => window.studio.removePiece(id), offline.id)
+  await w.reload()
+  await find('.hit').first().waitFor()
+  assert.equal(await find('.zoom').innerText(), '100%')
   assert.deepEqual(external, [])
   assert.deepEqual(errors, [])
   console.log('Smoke passed')

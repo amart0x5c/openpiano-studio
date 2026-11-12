@@ -137,6 +137,41 @@ export class Library {
     return entries.sort((a, b) => b.date - a.date)
   }
 
+  async renamePiece(id: string, title: string): Promise<Entry> {
+    if (
+      !isId(id) ||
+      typeof title !== 'string' ||
+      !title.trim() ||
+      title.trim().length > 200 ||
+      /[\u0000-\u001f]/.test(title)
+    )
+      throw Error('Invalid library title')
+    const library = join(this.directory, 'Library')
+    const folder = join(library, id)
+    return this.enqueue(async () => {
+      const path = join(folder, 'entry.json')
+      if (
+        !(await lstat(library)).isDirectory() ||
+        !(await lstat(folder)).isDirectory() ||
+        !(await lstat(path)).isFile()
+      )
+        throw Error('Unexpected library path')
+      const entry: Entry = JSON.parse(await readFile(path, 'utf8'))
+      if (entry.id !== id) throw Error('Mismatched library entry')
+      entry.title = title.trim()
+      // Only metadata changes. A large score and its review stay untouched.
+      const pending = path + '.new'
+      await writeFile(pending, JSON.stringify(entry), { flag: 'wx' })
+      try {
+        await rename(pending, path)
+      } catch (error) {
+        await rm(pending, { force: true })
+        throw error
+      }
+      return entry
+    })
+  }
+
   async remove(id: string) {
     if (!isId(id)) throw Error('Invalid library entry')
     const library = join(this.directory, 'Library')
@@ -147,7 +182,7 @@ export class Library {
       if (!(await lstat(library)).isDirectory() || !(await lstat(folder)).isDirectory())
         throw Error('Unexpected library path')
       const files = await readdir(folder, { withFileTypes: true })
-      const known = ['entry.json', 'score.json', 'review.json', 'review.json.new']
+      const known = ['entry.json', 'entry.json.new', 'score.json', 'review.json', 'review.json.new']
       if (files.some((file) => !file.isFile() || !known.includes(file.name)))
         throw Error('Unexpected files in library entry')
       const entry = JSON.parse(await readFile(join(folder, 'entry.json'), 'utf8'))
@@ -189,7 +224,15 @@ export class Library {
 
   async load(id: string): Promise<Piece> {
     if (!isId(id)) throw new Error('Invalid library entry')
-    return JSON.parse(await readFile(join(this.directory, 'Library', id, 'score.json'), 'utf8'))
+    const folder = join(this.directory, 'Library', id)
+    await this.writes
+    const [score, metadata] = await Promise.all([
+      readFile(join(folder, 'score.json'), 'utf8'),
+      readFile(join(folder, 'entry.json'), 'utf8'),
+    ])
+    const entry: Entry = JSON.parse(metadata)
+    if (entry.id !== id || typeof entry.title !== 'string') throw Error('Invalid library entry')
+    return { ...JSON.parse(score), title: entry.title }
   }
 
   async save(piece: Piece): Promise<Entry> {

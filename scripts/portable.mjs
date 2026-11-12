@@ -54,13 +54,20 @@ function include(component, base, prefix = '', sub = '') {
     if (item.isDirectory()) include(component, base, prefix, name + '/')
     else if (item.isFile()) {
       if (component === 'electron' && name === 'resources/default_app.asar') continue
-      const target =
-        component === 'electron' && name === 'electron.exe' ? 'OpenPianoStudio.exe' : prefix + name
-      add(component, target, join(base, name))
+      if (component === 'electron' && name === 'electron.exe') {
+        const branded = '.studio/OpenPianoStudio.exe'
+        execFileSync(
+          '.venv/Scripts/python.exe',
+          ['-B', 'scripts/windows_icon.py', join(base, name), branded, 'src/main/studio.ico'],
+          { stdio: 'inherit', windowsHide: true },
+        )
+        add(component, 'OpenPianoStudio.exe', branded)
+      } else add(component, prefix + name, join(base, name))
     } else throw Error('Unexpected link in package')
   }
 }
 include('electron', 'node_modules/electron/dist')
+add('app', 'resources/app/studio.ico', 'src/main/studio.ico')
 include('app', 'out', 'resources/app/out/')
 add(
   'app',

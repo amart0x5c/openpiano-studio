@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { readFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { Library } from '../src/main/storage'
 
@@ -64,6 +64,35 @@ test('switching workspace preserves both libraries and survives a restart', asyn
     await expect(reopened.load('../../workspace.json')).rejects.toThrow()
     await writeFile(join(root, 'Data/Library', entry.id, 'entry.json'), '{')
     expect(await reopened.list()).toEqual([])
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('renaming preserves the source, review, activity and stable library ID', async () => {
+  await mkdir('.studio', { recursive: true })
+  const root = await mkdtemp(resolve('.studio/rename-test-'))
+  try {
+    const book = new Library(root)
+    const piece = { title: 'Duet', pages: [{ xml: '<score-partwise/>' }] }
+    const entry = await book.save(piece)
+    const { id } = entry
+    await book.reviewLog(id, '[]')
+    await book.record(id, 3, 1)
+    for (const bad of ['', '   ', 'x'.repeat(201), 'a\nb'])
+      await expect(book.renamePiece(id, bad)).rejects.toThrow()
+    await expect(book.renamePiece('demo', 'New title')).rejects.toThrow()
+    await expect(book.renamePiece('../' + id, 'New title')).rejects.toThrow()
+    const updated = await book.renamePiece(id, '  Duet / Second part  ')
+    expect(updated).toEqual({ ...entry, title: 'Duet / Second part' })
+    const reopened = new Library(root)
+    expect(await reopened.list()).toEqual([updated])
+    expect(await reopened.load(id)).toEqual({ ...piece, title: updated.title })
+    expect(
+      JSON.parse(await readFile(join(root, 'Data/Library', id, 'score.json'), 'utf8')),
+    ).toEqual(piece)
+    expect(await reopened.reviewLog(id)).toBe('[]')
+    expect((await reopened.journal()).playback[id].seconds).toBe(3)
   } finally {
     await rm(root, { recursive: true, force: true })
   }

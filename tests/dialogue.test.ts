@@ -1,5 +1,15 @@
 import { expect, test } from 'vitest'
-import { recentDialogue, replyLanguage } from '../src/main/assistant'
+import { defaultInstruction, maxInstructionLength } from '../src/shared/ai'
+import { systemInstruction, recentDialogue, replyLanguage } from '../src/main/assistant'
+
+test('chat overrides apply only to chat and fall back to the shared instruction', () => {
+  const instruction = 'Explain the rhythm first.'
+  expect(systemInstruction({ mode: 'chat', instruction })).toBe(instruction)
+  for (const invalid of [undefined, '  ', 'x'.repeat(maxInstructionLength + 1)])
+    expect(systemInstruction({ mode: 'chat', instruction: invalid })).toBe(defaultInstruction)
+  for (const mode of ['tempo', 'review'] as const)
+    expect(systemInstruction({ mode, instruction })).toBe(systemInstruction({ mode }))
+})
 
 const pair = (question: string, answer: string) => [
   { role: 'user' as const, content: question },

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useMemo, useLayoutEffect, memo } from 'react'
-import type { PointerEvent } from 'react'
+import type { Dispatch, SetStateAction, PointerEvent } from 'react'
+import type { Viewport } from './session'
 import { describeMarks, readSigns, type Region, type Sign } from '../music/signs'
 import { Assistant } from './Assistant'
 import type { Review } from './useReview'
@@ -18,6 +19,8 @@ type Props = {
   score: Score
   view: View
   zoom: number
+  setZoom: Dispatch<SetStateAction<number>>
+  viewport: Viewport
   names: Lang | null
   t: Strings
   demo: boolean
@@ -300,15 +303,74 @@ function Panel({
   onRegion: (r: Region) => void
   lang: Lang
 }) {
-  const { score, zoom, active, selected, t } = p
+  const { score, zoom, setZoom, viewport, active, selected, t } = p
   const container = useRef<HTMLDivElement>(null)
   const drag = useRef<Drag | undefined>(undefined)
+  const pan = useRef<{ x: number; y: number } | undefined>(undefined)
+  const pane = original ? 'source' : 'score'
+  const pending = useRef(viewport[pane])
+  const wheelAnchor = useRef<(() => void) | undefined>(undefined)
   const marquee = useRef<HTMLDivElement>(null)
   const pages = useRef(new Map<HTMLElement, Hit[]>())
   const nodes = useRef(new Map<string, HTMLElement>())
   const notes = useMemo(() => new Map(score.notes.map((n) => [n.id, n])), [score])
   const state = useRef({ selected, active })
   state.current = { selected, active }
+  // A restored scroll offset is meaningful only after all pages have their height.
+  useLayoutEffect(() => {
+    const el = container.current!
+    const position = pending.current
+    if (!position) return
+    function restore() {
+      if (original) {
+        if (Array.from(el.querySelectorAll('img')).some((img) => !img.complete)) return
+      } else if (drawings.filter(Boolean).length !== score.pages.length) return
+      el.scrollTo(
+        position!.x * (el.scrollWidth - el.clientWidth),
+        position!.y * (el.scrollHeight - el.clientHeight),
+      )
+      pending.current = undefined
+    }
+    restore()
+    if (original && pending.current) {
+      el.addEventListener('load', restore, true)
+      el.addEventListener('error', restore, true)
+      return () => {
+        el.removeEventListener('load', restore, true)
+        el.removeEventListener('error', restore, true)
+      }
+    }
+  }, [original, drawings, score])
+
+  useEffect(() => {
+    const el = container.current!
+    function wheel(e: WheelEvent) {
+      if (!e.ctrlKey) return
+      e.preventDefault()
+      if (!e.deltaY || pan.current || drag.current) return
+      const step = e.deltaY < 0 ? 10 : -10
+      if (zoom + step < 60 || zoom + step > 220) return
+      const page = (e.target as Element).closest('.paper') ?? el.querySelector('.sheets')!
+      const before = page.getBoundingClientRect()
+      if (!before.width || !before.height) return
+      const x = (e.clientX - before.left) / before.width
+      const y = (e.clientY - before.top) / before.height
+      wheelAnchor.current = () => {
+        const after = page.getBoundingClientRect()
+        el.scrollBy(
+          after.left + x * after.width - e.clientX,
+          after.top + y * after.height - e.clientY,
+        )
+      }
+      setZoom((value) => Math.max(60, Math.min(220, value + step)))
+    }
+    el.addEventListener('wheel', wheel, { passive: false })
+    return () => el.removeEventListener('wheel', wheel)
+  }, [setZoom, zoom])
+  useLayoutEffect(() => {
+    wheelAnchor.current?.()
+    wheelAnchor.current = undefined
+  }, [zoom])
   const register = useCallback<Register>((paper, hits) => {
     // Normalized positions stay valid across scrolling, zoom and panel resizing.
     pages.current.set(paper, hits)
@@ -325,7 +387,7 @@ function Panel({
     const el = container.current!
     const resize = new ResizeObserver(() => {
       const { active, selected } = state.current
-      if (!drag.current)
+      if (!drag.current && !pan.current)
         revealNotes(el, nodes.current, active.length ? active : selected.slice(0, 1))
     })
     resize.observe(el)
@@ -341,19 +403,26 @@ function Panel({
   useLayoutEffect(() => {
     const map = nodes.current
     for (const n of active) map.get(n.id)?.classList.add('sounding')
-    if (!drag.current)
+    if (!drag.current && !pan.current)
       revealNotes(container.current!, map, active.length ? active : selected.slice(0, 1))
     return () => {
       for (const n of active) map.get(n.id)?.classList.remove('sounding')
     }
-  }, [active, selected, drawings, zoom])
+  }, [active, selected, drawings])
   function start(e: PointerEvent<HTMLDivElement>) {
-    if ((e.target as HTMLElement).closest('.symbol')) return
-    if (
-      e.button !== 0 ||
-      e.clientX > e.currentTarget.getBoundingClientRect().left + e.currentTarget.clientWidth
-    )
+    const el = e.currentTarget
+    const box = el.getBoundingClientRect()
+    const x = e.clientX - box.left - el.clientLeft,
+      y = e.clientY - box.top - el.clientTop
+    if (x < 0 || y < 0 || x >= el.clientWidth || y >= el.clientHeight) return
+    if (e.button === 2) {
+      e.preventDefault()
+      el.setPointerCapture(e.pointerId)
+      el.classList.add('panning')
+      pan.current = { x: e.clientX + el.scrollLeft, y: e.clientY + el.scrollTop }
       return
+    }
+    if (e.button !== 0 || (e.target as Element).closest('.symbol')) return
     const id = (e.target as HTMLElement).closest<HTMLElement>('.hit')?.dataset.id
     e.currentTarget.setPointerCapture(e.pointerId)
     const image = original
@@ -370,6 +439,10 @@ function Panel({
     }
   }
   function move(e: PointerEvent<HTMLDivElement>) {
+    if (pan.current) {
+      e.currentTarget.scrollTo(pan.current.x - e.clientX, pan.current.y - e.clientY)
+      return
+    }
     const d = drag.current
     if (!d) return
     d.toX = e.clientX
@@ -385,10 +458,13 @@ function Panel({
     })
   }
   function cancel() {
+    pan.current = undefined
+    container.current?.classList.remove('panning')
     drag.current = undefined
     marquee.current!.hidden = true
   }
   function finish(e: PointerEvent<HTMLDivElement>) {
+    if (pan.current) return cancel()
     const d = drag.current
     if (!d) return
     cancel()
@@ -427,6 +503,15 @@ function Panel({
     <div
       className="paper-scroll"
       ref={container}
+      onContextMenu={(e) => e.preventDefault()}
+      onScroll={(e) => {
+        if (pending.current) return
+        const el = e.currentTarget
+        viewport[pane] = {
+          x: el.scrollLeft / Math.max(1, el.scrollWidth - el.clientWidth),
+          y: el.scrollTop / Math.max(1, el.scrollHeight - el.clientHeight),
+        }
+      }}
       onPointerDown={start}
       onPointerMove={move}
       onPointerUp={finish}

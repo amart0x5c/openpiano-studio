@@ -2,13 +2,15 @@
 
 from hashlib import sha256
 import json
+import sys
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
-root = Path("release/OpenPianoStudio")
+root = Path(".studio/stage/OpenPianoStudio" if "--stage" in sys.argv else "release/OpenPianoStudio")
 manifest = root / "components.json"
 metadata = json.loads(manifest.read_text("utf-8"))
-target = root.parent / f"OpenPianoStudio-{metadata['version']}-win-x64.zip"
+Path("release").mkdir(exist_ok=True)
+target = Path("release") / f"OpenPianoStudio-{metadata['version']}-win-x64.zip"
 pending = target.with_suffix(".zip.part")
 
 with ZipFile(pending, "w", compression=ZIP_DEFLATED, compresslevel=5) as archive:

@@ -20,6 +20,7 @@ const studio: Studio = {
   record: (id, seconds, bar) => ipcRenderer.invoke('library:record', id, seconds, bar),
   info: () => ipcRenderer.invoke('studio:info'),
   list: () => ipcRenderer.invoke('library:list'),
+  renamePiece: (id, title) => ipcRenderer.invoke('library:rename', id, title),
   removePiece: (id) => ipcRenderer.invoke('library:remove', id),
   load: (id) => ipcRenderer.invoke('library:load', id),
   save: (piece) => ipcRenderer.invoke('library:save', piece),

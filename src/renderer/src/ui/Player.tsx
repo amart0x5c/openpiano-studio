@@ -1,3 +1,4 @@
+import { useSession, type LastSession } from './session'
 import { useReview } from './useReview'
 import { MessageCircle } from 'lucide-react'
 import { useEffect, useMemo, useState, useRef, type CSSProperties } from 'react'
@@ -45,6 +46,8 @@ function fill(p: number) {
 
 const idle: Note[] = []
 type Props = {
+  restored?: LastSession
+  title: string
   pieceId: string
   prefs: Preferences
   configure: Configure
@@ -62,6 +65,8 @@ type Props = {
   paused: boolean
 }
 export function Player({
+  restored,
+  title,
   piece,
   demo,
   t,
@@ -96,7 +101,7 @@ export function Player({
   const [staff, setStaff] = useState<StaffChoice>(exercise?.staff ?? 0)
   const [saved, setSaved] = useState(false)
   const [beat, setBeat] = useState(() => {
-    if (!exercise) return 0
+    if (!exercise) return restored && restored.beat < score.duration ? restored.beat : 0
     const begin = score.bars[first - 1]?.start ?? 0
     const note = score.notes.find(
       (n) => n.start + n.length > begin && n.bar <= last && (!staff || n.staff === staff),
@@ -108,8 +113,14 @@ export function Player({
   useEffect(() => {
     if (!exercise) setBpm(score.tempo)
   }, [score.tempo])
-  const [zoom, setZoom] = useState(100)
-  const [view, setView] = useState<View>('score')
+  const formatNumber = useMemo(() => new Intl.NumberFormat(t.locale).format, [t])
+  const [speed, setSpeed] = useState(1)
+  const playbackBpm = bpm * speed
+  const tempo = useRef(playbackBpm)
+  tempo.current = playbackBpm
+  const hasImages = piece.pages.every((p) => p.image)
+  const [zoom, setZoom] = useState(restored?.zoom ?? 100)
+  const [view, setView] = useState<View>(hasImages && restored ? restored.view : 'score')
   const [selected, select] = useState<Note[]>([])
   const [only, setOnly] = useState(false)
   const [studyLoop, setStudyLoop] = useState(false)
@@ -119,6 +130,7 @@ export function Player({
   const [positioned, setPositioned] = useState(!!exercise)
   const anchor = useRef(0)
   const pos = useRef(beat)
+  const viewport = useSession(prefs.reopenLast, pieceId, view, zoom, pos, restored)
   const finished = useRef(false)
   const [min, max] = useMemo(
     () => score.notes.reduce(([a, b], n) => [Math.min(a, n.midi), Math.max(b, n.midi)], [60, 60]),
@@ -231,14 +243,14 @@ export function Player({
     select(chosen)
     setOnly(false)
     seek(chosen[0].start)
-    if (chosen.length === 1) stopPreview.current = previewNotes(score, chosen, bpm)
+    if (chosen.length === 1) stopPreview.current = previewNotes(score, chosen, playbackBpm)
   }
   function hearTogether() {
     if (!span) return
     if (playing) freeze()
     cancelPreview()
     const chord = score.notes.filter((n) => Math.abs(n.start - span.start) < 1e-7)
-    stopPreview.current = previewNotes(score, chord, bpm, setAudition)
+    stopPreview.current = previewNotes(score, chord, playbackBpm, setAudition)
   }
   function start() {
     cancelPreview()
@@ -282,15 +294,19 @@ export function Player({
   useEffect(() => {
     if (!playing || paused) return
     if (range && (pos.current >= range.end || pos.current < range.start)) seek(range.start)
-    return perform({ score, notes, start: pos.current, bpm, click, range, loop }, seek, () => {
-      setPlaying(false)
-      setPositioned(true)
-      seek(
-        Math.max(range?.start ?? 0, cursor.pause((range?.end ?? score.duration) - 1e-6)?.at ?? 0),
-      )
-      finished.current = true
-    })
-  }, [playing, paused, score, notes, bpm, loop, click, range, cursor])
+    return perform(
+      { score, notes, start: pos.current, tempo: () => tempo.current, click, range, loop },
+      seek,
+      () => {
+        setPlaying(false)
+        setPositioned(true)
+        seek(
+          Math.max(range?.start ?? 0, cursor.pause((range?.end ?? score.duration) - 1e-6)?.at ?? 0),
+        )
+        finished.current = true
+      },
+    )
+  }, [playing, paused, score, notes, loop, click, range, cursor])
   const lastBar = useRef(now.number)
   lastBar.current = now.number
   useEffect(() => {
@@ -346,12 +362,11 @@ export function Player({
       : single
         ? [single]
         : selected.filter((n) => n.start === selected[0].start)
-  const hasImages = piece.pages.every((p) => p.image)
   return (
     <main className={'workspace ' + (focus ? 'focus' : '')}>
       <div className="tools">
         <div className="piece-title">
-          <h1 title={demo ? t.demo : piece.title}>{demo ? t.demo : piece.title}</h1>
+          <h1 title={demo ? t.demo : title}>{demo ? t.demo : title}</h1>
           <span>
             {score.bars.length} {t.bars} <i /> {score.meter}
           </span>
@@ -465,12 +480,14 @@ export function Player({
         </div>
       )}
       <ScoreView
-        bpm={bpm}
+        bpm={playbackBpm}
+        viewport={viewport}
+        setZoom={setZoom}
         {...{ score, zoom, view, lang, playing, active, selected, t, demo }}
         chat={chat}
         onChat={onChat}
         review={review}
-        title={demo ? t.demo : piece.title}
+        title={demo ? t.demo : title}
         names={show && !performing ? lang : null}
         onPick={pick}
       />
@@ -572,7 +589,7 @@ export function Player({
             <Repeat />
           </button>
           <div className="scrubber">
-            <span>{clock((beat * 60) / bpm)}</span>
+            <span>{clock((beat * 60) / playbackBpm)}</span>
             <div className="track">
               {range && (
                 <b
@@ -603,12 +620,25 @@ export function Player({
                 }}
               />
             </div>
-            <span>{clock((score.duration * 60) / bpm)}</span>
+            <span>{clock((score.duration * 60) / playbackBpm)}</span>
           </div>
           <span className="bar-counter">
             {t.bar} <strong>{now.number}</strong> / {score.bars.length}
           </span>
           <i />
+          <select
+            className="speed"
+            aria-label={t.speed}
+            title={`${t.speed} · ${bpm} × ${formatNumber(speed)} = ${formatNumber(playbackBpm)} BPM`}
+            value={speed}
+            onChange={(e) => setSpeed(Number(e.target.value))}
+          >
+            {[0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map((value) => (
+              <option key={value} value={value}>
+                {formatNumber(value)}×
+              </option>
+            ))}
+          </select>
           <div className="tempo">
             <button title={t.slow} onClick={() => setBpm(Math.max(25, bpm - 5))}>
               <Minus />

@@ -191,6 +191,7 @@ export function Assistant({
     try {
       const reply = await window.studio.ask({
         mode: 'chat',
+        instruction: localStorage.getItem('instruction') || undefined,
         id,
         question: message.content,
         history,

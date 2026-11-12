@@ -58,7 +58,9 @@ function info(): StudioInfo {
 }
 
 app.whenReady().then(async () => {
+  app.setAppUserModelId('OpenPiano.Studio')
   const win = new BrowserWindow({
+    icon: join(app.getAppPath(), app.isPackaged ? 'studio.ico' : 'src/main/studio.ico'),
     title: 'OpenPiano Studio',
     width: 1360,
     height: 920,
@@ -116,6 +118,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('library:exercise', (_, item, remove) => library.exercise(item, remove))
   ipcMain.handle('library:record', (_, id, seconds, bar) => library.record(id, seconds, bar))
   ipcMain.handle('library:list', () => library.list())
+  ipcMain.handle('library:rename', (_, id, title) => library.renamePiece(id, title))
   ipcMain.handle('library:remove', (_, id) => library.remove(id))
   ipcMain.handle('library:save', (_, piece) => library.save(piece))
   ipcMain.handle('library:load', (_, id) => library.load(id))

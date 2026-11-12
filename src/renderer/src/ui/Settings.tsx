@@ -2,6 +2,7 @@ import { ModelManager } from './Models'
 import { useState, type ReactNode } from 'react'
 import {
   SlidersHorizontal,
+  MessageCircle,
   Volume2,
   FolderOpen,
   Boxes,
@@ -11,6 +12,7 @@ import {
   ScanLine,
   Check,
 } from 'lucide-react'
+import { defaultInstruction, maxInstructionLength } from '../../../shared/ai'
 import type { StudioInfo } from '../../../shared/studio'
 import { languages, type Names, type Strings } from '../i18n'
 import { preview } from '../music/sound'
@@ -21,6 +23,7 @@ export type Preferences = {
   keys: boolean
   metronome: boolean
   volume: number
+  reopenLast: boolean
   compact: boolean
 }
 export function loadPreferences(): Preferences {
@@ -32,6 +35,7 @@ export function loadPreferences(): Preferences {
     keys: localStorage.keys !== 'false',
     metronome: localStorage.metronome === 'true',
     volume: Number.isFinite(vol) && vol >= 0 && vol <= 1 ? vol : 0.7,
+    reopenLast: localStorage.reopenLast !== 'false',
     compact: localStorage.compact === 'true',
   }
 }
@@ -49,6 +53,7 @@ type Props = {
 const sections = [
   ['general', SlidersHorizontal],
   ['sound', Volume2],
+  ['assistant', MessageCircle],
   ['folders', FolderOpen],
   ['components', Boxes],
   ['credits', ScrollText],
@@ -67,6 +72,16 @@ export function Settings({
   const [section, pick] = useState<(typeof sections)[number][0]>(
     components ? 'components' : 'general',
   )
+  const [saved, setSaved] = useState(
+    () => localStorage.getItem('instruction') || defaultInstruction,
+  )
+  const [draft, setDraft] = useState(saved)
+  function saveInstruction(value: string) {
+    if (value === defaultInstruction) localStorage.removeItem('instruction')
+    else localStorage.setItem('instruction', value)
+    setSaved(value)
+    setDraft(value)
+  }
   function folder(which: 'root' | 'workspace' | 'engine', title: string, path: string) {
     return (
       <div className="folder">
@@ -80,7 +95,7 @@ export function Settings({
       </div>
     )
   }
-  function toggle(key: 'keys' | 'labels' | 'metronome', name: string) {
+  function toggle(key: 'keys' | 'labels' | 'metronome' | 'reopenLast', name: string) {
     return (
       <label className="setting">
         {name}
@@ -107,12 +122,12 @@ export function Settings({
               onClick={() => pick(key)}
             >
               <Icon />
-              {t[key]}
+              {key === 'assistant' ? t.ai.assistant : t[key]}
             </button>
           ))}
         </div>
         <section className="card">
-          <h2>{t[section]}</h2>
+          <h2>{section === 'assistant' ? t.ai.assistant : t[section]}</h2>
           {section === 'general' && (
             <>
               {language}
@@ -133,9 +148,42 @@ export function Settings({
                 </select>
               </label>
               <hr />
+              {toggle('reopenLast', t.reopenLast)}
               {toggle('labels', t.appearance)}
               {toggle('keys', t.displayKeys)}
             </>
+          )}
+          {section === 'assistant' && (
+            <div className="instruction-editor">
+              <label htmlFor="chat-instruction">{t.chatInstruction}</label>
+              <p>{t.instructionHelp}</p>
+              <textarea
+                id="chat-instruction"
+                spellCheck={false}
+                value={draft}
+                maxLength={maxInstructionLength}
+                onChange={(e) => setDraft(e.target.value)}
+              />
+              <footer>
+                <span>
+                  {draft.length} / {maxInstructionLength}
+                </span>
+                <button
+                  className="chip"
+                  onClick={() => saveInstruction(defaultInstruction)}
+                  disabled={saved === defaultInstruction && draft === saved}
+                >
+                  {t.restoreInstruction}
+                </button>
+                <button
+                  className="primary"
+                  onClick={() => saveInstruction(draft.trim())}
+                  disabled={!draft.trim() || draft.trim() === saved}
+                >
+                  {t.saveChanges}
+                </button>
+              </footer>
+            </div>
           )}
           {section === 'sound' && (
             <>

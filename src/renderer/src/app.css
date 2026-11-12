@@ -460,6 +460,23 @@ footer {
 .library p {
   margin-top: 20px;
 }
+.library-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 5px;
+  box-shadow: 0 8px 22px #17183120;
+}
+.library-menu button {
+  width: 100%;
+  justify-content: start;
+}
+.library .edit-piece {
+  padding: 10px;
+  color: var(--muted);
+}
 .library .remove-piece {
   margin-right: 14px;
   padding: 10px;
@@ -470,10 +487,12 @@ footer {
   background: #fff0ef;
   color: #ae3036;
 }
+dialog.rename-piece,
 dialog.delete-piece {
   width: 465px;
   overflow-wrap: anywhere;
 }
+.rename-piece h2,
 .delete-piece h2 {
   margin: 0 0 15px;
 }
@@ -484,6 +503,44 @@ dialog.delete-piece {
 .delete-piece p[role='alert'] {
   color: #ae3036;
 }
+.rename-piece input,
+.instruction-editor textarea {
+  display: block;
+  width: 100%;
+  margin: 8px 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 13px;
+  font: inherit;
+  color: var(--ink);
+}
+.instruction-editor label {
+  font-weight: 700;
+}
+.instruction-editor p {
+  color: var(--muted);
+  margin: 6px 0 16px;
+}
+.instruction-editor textarea {
+  line-height: 1.6;
+  min-height: 170px;
+  height: 35vh;
+  resize: vertical;
+}
+.instruction-editor textarea:focus-visible {
+  outline: 2px solid var(--purple);
+}
+.instruction-editor footer span {
+  margin-right: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+.instruction-editor footer,
+.rename-piece footer {
+  align-items: center;
+}
+.instruction-editor footer,
+.rename-piece footer,
 .delete-piece footer {
   display: flex;
   justify-content: flex-end;
