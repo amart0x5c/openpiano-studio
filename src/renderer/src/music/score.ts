@@ -8,6 +8,7 @@ export type RhythmEvent = {
   length: number
   written?: string
 }
+export type Rest = RhythmEvent & { id: string }
 export type Note = RhythmEvent & {
   id: string
   midi: number
@@ -40,7 +41,7 @@ export type Direction = {
 }
 export type Score = {
   directions: Direction[]
-  rests: RhythmEvent[]
+  rests: Rest[]
   pages: { xml: string; image?: string; notes: Note[] }[]
   notes: Note[]
   bars: Bar[]
@@ -60,7 +61,7 @@ export function readXML(xml: string) {
 
 export function parsePiece(piece: Piece): Score {
   const directions: Direction[] = []
-  const rests: RhythmEvent[] = []
+  const rests: Rest[] = []
   const bars: Bar[] = []
   const notes: Note[] = []
   let duration = 0,
@@ -204,7 +205,12 @@ export function parsePiece(piece: Piece): Score {
               : undefined,
           }
           if (el.querySelector('rest')) {
-            if (el.getAttribute('print-object') !== 'no') rests.push(rhythm)
+            if (el.getAttribute('print-object') !== 'no') {
+              // Verovio preserves these IDs for both rest and full-measure rest glyphs.
+              const id = `op-rest-${pageIndex}-${rests.length}`
+              el.setAttribute('id', id)
+              rests.push({ ...rhythm, id })
+            }
             continue
           }
           const pitch = el.querySelector('pitch')
@@ -273,11 +279,15 @@ export function parsePiece(piece: Piece): Score {
 }
 
 export type Span = { start: number; end: number }
-export function bounds(selection: Note[]): Span {
+export function bounds(selection: RhythmEvent[]): Span {
   return {
     start: Math.min(...selection.map((n) => n.start)),
     end: Math.max(...selection.map((n) => n.start + n.length)),
   }
+}
+
+export function selectionSpan(notes: Note[], rests: RhythmEvent[]): Span | null {
+  return notes.length || rests.length ? bounds([...notes, ...rests]) : null
 }
 
 export type Attack = { note: Note; at: number; length: number; continuations?: Note[] }

@@ -1,4 +1,4 @@
-import type { Note, Score } from './score'
+import type { Note, Rest, Score } from './score'
 import type { Strings } from '../i18n'
 
 export type Sign = {
@@ -7,11 +7,37 @@ export type Sign = {
   title: string
   description: string
   bar: number
+  rest?: Rest
+  at?: number
+  staff?: number
   ids: string[]
   id: string
 }
 export type Region = { page: number; x: number; y: number; w: number; h: number }
-export type Topic = { sign?: Sign; region?: Region; notes: Note[] }
+export type Topic = { sign?: Sign; signs?: Sign[]; region?: Region; notes: Note[] }
+
+export function isRest(s: Sign) {
+  return s.kind === 'rest' || s.kind === 'mRest'
+}
+
+export function selectionLabel(notes: Note[], signs: Sign[], t: Strings) {
+  const rules = new Intl.PluralRules(t.locale)
+  function count(n: number, names: string[]) {
+    const form = rules.select(n)
+    return n ? n + ' ' + names[form === 'one' ? 0 : form === 'few' ? 1 : 2] : ''
+  }
+  const rests = signs.filter(isRest).length
+  const label = [
+    count(notes.length, t.counts.notes),
+    count(rests, t.counts.rests),
+    count(signs.length - rests, t.counts.signs),
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  const first = Math.min(notes[0]?.bar ?? Infinity, signs[0]?.bar ?? Infinity)
+  const last = Math.max(notes.at(-1)?.bar ?? 0, signs.at(-1)?.bar ?? 0)
+  return { label, bars: last ? t.bar + ' ' + first + (first < last ? ' – ' + last : '') : '' }
+}
 
 const glyphs: Record<string, string> = {
   E050: 'treble',
@@ -65,6 +91,7 @@ export function describeMarks(
   t: Strings,
 ) {
   const notes = new Map(score.notes.map((n) => [n.id, n]))
+  const restById = new Map(score.rests.map((r) => [r.id, r]))
   const elements = el.querySelectorAll(kinds.map((k) => 'g.' + k).join(',') + ', g.beam > polygon')
   const result: { item: Element; sign: Sign }[] = []
   const ref = (id: string) => {
@@ -79,6 +106,7 @@ export function describeMarks(
       item.localName === 'polygon' ? 'beam' : kinds.find((k) => item.classList.contains(k))!
     const entryId = item.id || item.parentElement?.id || ''
     const meta = mei.get(entryId)
+    const rest = restById.get(entryId)
     const attr = (key: string) => meta?.getAttribute(key) || ''
     const uses = Array.from(item.querySelectorAll('use'), (u) =>
       (u.getAttribute('href') || u.getAttribute('xlink:href') || '').slice(1, 5).toUpperCase(),
@@ -86,6 +114,7 @@ export function describeMarks(
     const glyph = uses[0]
     const measure = item.closest('.measure') ?? item.closest('.system')?.querySelector('.measure')
     const bar =
+      rest?.bar ||
       Number(mei.get(measure?.id || '')?.getAttribute('n')) ||
       notes.get(measure?.querySelector('.note')?.id || '')?.bar ||
       1
@@ -96,6 +125,7 @@ export function describeMarks(
       attr('startid').slice(1) || parent?.id || item.querySelector('.note')?.id || '',
     )
     const last = ref(attr('endid').slice(1))
+    let at = rest?.start ?? first[0]?.start
     let related = first
     let code = glyphs[glyph] ?? kind
     if (kind === 'clef' && /^E05[0-5]$/.test(glyph)) code = 'treble'
@@ -141,6 +171,7 @@ export function describeMarks(
           (type !== 'dynamic' || d.value === meta?.textContent?.trim()),
       )
       if (d) {
+        at = d.at
         const to =
           score.directions.find((v) => v.kind === type && v.at > d.at && v.number === d.number)
             ?.at ?? score.duration
@@ -193,9 +224,24 @@ export function describeMarks(
           .map((g) => parseInt(g, 16) - 0xe880)
           .filter((n) => n >= 0 && n <= 9)
           .join('')
+    const staff =
+      rest?.staff ??
+      first[0]?.staff ??
+      (Number(mei.get(item.closest('.staff')?.id || '')?.getAttribute('n')) || undefined)
     result.push({
       item,
-      sign: { kind, id: entryId, bar, code, title, description, ids: related.map((n) => n.id) },
+      sign: {
+        kind,
+        id: entryId,
+        bar,
+        code,
+        title,
+        description,
+        rest,
+        staff,
+        at,
+        ids: related.map((n) => n.id),
+      },
     })
   }
   return result

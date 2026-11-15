@@ -31,7 +31,7 @@ const bytes = (n: number, t: Labels) =>
       t.resources.gib
     : Math.round(n / 1024 ** 2) + ' ' + t.resources.mib
 const total = (m: Model) => m.files.reduce((n, f) => n + f.bytes, 0)
-function installed(m: Model, s: Status) {
+export function installed(m: Model, s: Status) {
   return m.files.every((f) => s.files[f.filename]?.size === f.bytes)
 }
 const run = (action: Action, id?: string) => void window.studio.manage(action, id)
@@ -276,7 +276,7 @@ function Pack({ model: m, s, t }: { model: Model; s: Status; t: Labels }) {
     </article>
   )
 }
-export function ModelManager({ t }: { t: Labels }) {
+export function ModelManager({ t, automatic }: { t: Labels; automatic: boolean }) {
   const s = useModels()
   if (!s) return null
   return (
@@ -286,16 +286,18 @@ export function ModelManager({ t }: { t: Labels }) {
         {t.local}
       </h3>
       <p>{s.runtime ? t.note : t.noEngine}</p>
-      <label className="setting">
-        {t.autoReview}
-        <input
-          type="checkbox"
-          role="switch"
-          checked={s.autoReview}
-          disabled={!!s.progress}
-          onChange={() => run(s.autoReview ? 'pauseReview' : 'resumeReview')}
-        />
-      </label>
+      {automatic && (
+        <label className="setting">
+          {t.autoReview}
+          <input
+            type="checkbox"
+            role="switch"
+            checked={s.autoReview}
+            disabled={!!s.progress}
+            onChange={() => run(s.autoReview ? 'pauseReview' : 'resumeReview')}
+          />
+        </label>
+      )}
       <div className="pack-head">
         <span>llama.cpp · b13525</span>
         <select

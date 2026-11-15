@@ -1,6 +1,8 @@
 import { ModelStore } from './models'
 import { Assistant } from './assistant'
-import { app, BrowserWindow, ipcMain, dialog, shell, session } from 'electron'
+import { ProviderKeyFiles } from './providerKeys'
+import { Providers } from './providers'
+import { app, BrowserWindow, ipcMain, dialog, shell, session, safeStorage } from 'electron'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -11,7 +13,10 @@ import type { StudioInfo } from '../shared/studio'
 const here = dirname(fileURLToPath(import.meta.url))
 const base = app.isPackaged ? dirname(process.execPath) : join(app.getAppPath(), '.studio')
 const smoke = process.argv.includes('--studio-smoke')
-const root = smoke ? join(base, 'Temp', 'Smoke-' + process.pid) : base
+// A repeatable test profile lets the credential test restart the entire process.
+const smokeId = app.commandLine.getSwitchValue('studio-smoke-id')
+const profileId = /^[a-f0-9-]{36}$/.test(smokeId) ? smokeId : process.pid
+const root = smoke ? join(base, 'Temp', 'Smoke-' + profileId) : base
 const folder = (name: string) => {
   const path = join(root, name)
   mkdirSync(path, { recursive: true })
@@ -80,8 +85,14 @@ app.whenReady().then(async () => {
   win.setMenu(null)
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (event) => event.preventDefault())
-  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) =>
-    callback(false),
+  // Chromium asks for the combined MIDI permission even for sysex:false.
+  // Only the studio's own main frame requests access. No outputs are opened.
+  const midiPermission = (name: string) => name === 'midi' || name === 'midiSysex'
+  session.defaultSession.setPermissionCheckHandler(
+    (contents, permission) => contents === win.webContents && midiPermission(permission),
+  )
+  session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) =>
+    callback(contents === win.webContents && details.isMainFrame && midiPermission(permission)),
   )
   if (!devURL)
     session.defaultSession.webRequest.onBeforeRequest(
@@ -96,7 +107,12 @@ app.whenReady().then(async () => {
     },
     () => assistant.close(),
   )
-  const assistant: Assistant = new Assistant(store)
+  // Enable persistence on Windows only. Never use a plaintext fallback.
+  const keys = new ProviderKeyFiles(
+    join(app.getPath('userData'), 'ProviderKeys'),
+    process.platform === 'win32' ? safeStorage : undefined,
+  )
+  const assistant: Assistant = new Assistant(store, new Providers(keys))
   ipcMain.handle('ai:status', () => store.snapshot())
   ipcMain.handle('ai:manage', async (_, action, id) => {
     if (action === 'folder') {
@@ -105,6 +121,9 @@ app.whenReady().then(async () => {
     }
     await store.manage(action, id)
   })
+  ipcMain.handle('ai:provider', (_, action, route, key, remember) =>
+    assistant.providers.manage(action, route, key, remember),
+  )
   ipcMain.handle('ai:ask', (_, q) => assistant.ask(q))
   ipcMain.handle('ai:stop', (_, id) => assistant.stop(id))
   ipcMain.handle('library:review', (_, id, data) => library.reviewLog(id, data))

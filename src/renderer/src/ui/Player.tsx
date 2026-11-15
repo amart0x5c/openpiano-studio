@@ -1,3 +1,4 @@
+import { MidiBadge } from './Midi'
 import { useSession, type LastSession } from './session'
 import { useReview } from './useReview'
 import { MessageCircle } from 'lucide-react'
@@ -31,7 +32,8 @@ import type { Preferences, Configure } from './Settings'
 import type { Mode } from '../main'
 import type { Piece, Exercise, StaffChoice } from '../../../shared/studio'
 import { label, type Strings, type Lang } from '../i18n'
-import { bounds, parsePiece, type Note } from '../music/score'
+import { selectionSpan, parsePiece, type Note } from '../music/score'
+import { selectionLabel, type Sign } from '../music/signs'
 import { perform, previewNotes } from '../music/sound'
 import { Keyboard } from './Keyboard'
 import { ScoreView, type View } from './ScoreView'
@@ -45,6 +47,7 @@ function fill(p: number) {
 }
 
 const idle: Note[] = []
+const noSigns: Sign[] = []
 type Props = {
   restored?: LastSession
   title: string
@@ -121,7 +124,19 @@ export function Player({
   const hasImages = piece.pages.every((p) => p.image)
   const [zoom, setZoom] = useState(restored?.zoom ?? 100)
   const [view, setView] = useState<View>(hasImages && restored ? restored.view : 'score')
-  const [selected, select] = useState<Note[]>([])
+  const [{ notes: selected, signs }, setSelection] = useState<{ notes: Note[]; signs: Sign[] }>({
+    notes: idle,
+    signs: noSigns,
+  })
+  const hasSelection = !!(selected.length || signs.length)
+  function clearSelection() {
+    setSelection({ notes: idle, signs: noSigns })
+    setOnly(false)
+  }
+  useEffect(clearSelection, [score])
+  const summary = useMemo(() => selectionLabel(selected, signs, t), [selected, signs, t])
+  const restSigns = useMemo(() => signs.filter((s) => s.rest), [signs])
+  const rests = useMemo(() => restSigns.map((s) => s.rest!), [restSigns])
   const [only, setOnly] = useState(false)
   const [studyLoop, setStudyLoop] = useState(false)
   const [trainLoop, setTrainLoop] = useState(true)
@@ -136,7 +151,7 @@ export function Player({
     () => score.notes.reduce(([a, b], n) => [Math.min(a, n.midi), Math.max(b, n.midi)], [60, 60]),
     [score],
   )
-  const span = useMemo(() => (selected.length ? bounds(selected) : null), [selected])
+  const span = useMemo(() => selectionSpan(selected, rests), [selected, rests])
   const passage = useMemo(() => {
     const a = score.bars[first - 1],
       b = score.bars[last - 1]
@@ -146,19 +161,22 @@ export function Player({
     ? null
     : training
       ? passage
-      : selected.length > 1 || only || loop
+      : selected.length > 1 || signs.length > 0 || only || loop
         ? span
         : null
   const notes = useMemo(() => {
     if (training && staff) return score.notes.filter((n) => n.staff === staff)
-    if (mode === 'study' && only && selected.length) return selected
+    if (mode === 'study' && only && (selected.length || rests.length)) return selected
     return score.notes
-  }, [mode, training, staff, only, selected, score])
+  }, [mode, training, staff, only, selected, rests, score])
   const now = score.bars.find((b) => b.start + b.length > beat + 1e-7) ?? score.bars.at(-1)!
-  const cursor = useMemo(() => makeCursor(notes), [notes])
+  const cursor = useMemo(() => makeCursor(notes, rests), [notes, rests])
   const playable = useMemo(
-    () => !range || notes.some((n) => n.start < range.end && n.start + n.length > range.start),
-    [range, notes],
+    () =>
+      !range ||
+      rests.length > 0 ||
+      notes.some((n) => n.start < range.end && n.start + n.length > range.start),
+    [range, notes, rests],
   )
   const [audition, setAudition] = useState(idle)
   const stopPreview = useRef<() => void>(undefined)
@@ -172,6 +190,12 @@ export function Player({
     return () => stopPreview.current?.()
   }, [paused])
   const active = audition.length ? audition : playing || positioned ? cursor.sounding(beat) : idle
+  const currentRests =
+    (playing || positioned) && restSigns.length
+      ? restSigns.filter(
+          ({ rest }) => rest!.start <= beat + 1e-7 && rest!.start + rest!.length > beat + 1e-7,
+        )
+      : noSigns
   const prev = cursor.step(beat, -1),
     next = cursor.step(beat, 1)
 
@@ -190,10 +214,9 @@ export function Player({
     cancelPreview()
     setPlaying(false)
     setPositioned(true)
-    if (!range && selected.length) select([])
+    if (!range && hasSelection) clearSelection()
     if (range && (at < range.start || at >= range.end)) {
-      select([])
-      setOnly(false)
+      clearSelection()
       if (training) {
         setFirst(1)
         setLast(score.bars.length)
@@ -208,8 +231,7 @@ export function Player({
   }
   function practiceBars(from: number, to: number, hand = staff) {
     setPlaying(false)
-    select([])
-    setOnly(false)
+    clearSelection()
     setStaff(hand)
     setFirst(from)
     setLast(to)
@@ -220,36 +242,43 @@ export function Player({
     seek(Math.max(begin, n?.start ?? begin))
     setPositioned(true)
   }
-  function pick(items: Note[], extend = false) {
+  function pick(items: Note[], extend = false, pickedSigns: Sign[] = noSigns) {
     cancelPreview()
-    if (!items.length) {
+    if (!items.length && !pickedSigns.length) {
       if (playing) freeze()
-      select([])
-      setOnly(false)
+      clearSelection()
       return
     }
     setPlaying(false)
     let chosen = items
-    if (extend && selected.length) {
+    if (items.length && extend && selected.length) {
       const a = items[0].start
       chosen = score.notes.filter(
         (n) => n.start >= Math.min(anchor.current, a) && n.start <= Math.max(anchor.current, a),
       )
-    } else anchor.current = items[0].start
-    if (training && (chosen.length > 1 || chosen[0].bar < first || chosen[0].bar > last)) {
+    } else if (items.length) anchor.current = items[0].start
+    if (
+      training &&
+      chosen.length &&
+      (chosen.length > 1 || chosen[0].bar < first || chosen[0].bar > last)
+    ) {
       practiceBars(chosen[0].bar, chosen.at(-1)!.bar)
     }
     setPositioned(false)
-    select(chosen)
-    setOnly(false)
-    seek(chosen[0].start)
-    if (chosen.length === 1) stopPreview.current = previewNotes(score, chosen, playbackBpm)
+    setSelection({ notes: chosen, signs: pickedSigns })
+    const firstRest = pickedSigns.find((s) => s.rest)?.rest
+    // Do not fill a selected voice's pauses with notes from another staff.
+    setOnly(!!firstRest)
+    const begin = Math.min(chosen[0]?.start ?? Infinity, firstRest?.start ?? Infinity)
+    if (Number.isFinite(begin)) seek(begin)
+    if (chosen.length === 1 && !pickedSigns.length)
+      stopPreview.current = previewNotes(score, chosen, playbackBpm)
   }
   function hearTogether() {
-    if (!span) return
+    if (!selected.length) return
     if (playing) freeze()
     cancelPreview()
-    const chord = score.notes.filter((n) => Math.abs(n.start - span.start) < 1e-7)
+    const chord = score.notes.filter((n) => Math.abs(n.start - selected[0].start) < 1e-7)
     stopPreview.current = previewNotes(score, chord, playbackBpm, setAudition)
   }
   function start() {
@@ -259,7 +288,7 @@ export function Player({
       return
     }
     if (!playable) return
-    if (!range && selected.length) select([])
+    if (!range && hasSelection) clearSelection()
     const begin = range?.start ?? 0
     if (
       finished.current ||
@@ -282,8 +311,7 @@ export function Player({
       practiceBars(1, score.bars.length)
     }
     if (performing) {
-      select([])
-      setOnly(false)
+      clearSelection()
       setPositioned(true)
     }
   }, [mode])
@@ -348,20 +376,20 @@ export function Player({
       }
       if (e.key === 'Escape') {
         if (showVolume) setShowVolume(false)
-        else if (selected.length) pick([])
+        else if (hasSelection) pick([])
         else if (focus) onFocus()
       }
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   })
-  const single = selected.length === 1 ? selected[0] : undefined
+  const single = selected.length === 1 && !signs.length ? selected[0] : undefined
   const visibleNotes =
     audition.length || playing || positioned
       ? active
       : single
         ? [single]
-        : selected.filter((n) => n.start === selected[0].start)
+        : selected.filter((n) => n.start === span?.start)
   return (
     <main className={'workspace ' + (focus ? 'focus' : '')}>
       <div className="tools">
@@ -483,7 +511,7 @@ export function Player({
         bpm={playbackBpm}
         viewport={viewport}
         setZoom={setZoom}
-        {...{ score, zoom, view, lang, playing, active, selected, t, demo }}
+        {...{ score, zoom, view, lang, playing, active, selected, signs, currentRests, t, demo }}
         chat={chat}
         onChat={onChat}
         review={review}
@@ -494,14 +522,11 @@ export function Player({
       <div className="context">
         {!playable ? (
           <span className="unavailable">{t.noStaff}</span>
-        ) : span ? (
+        ) : hasSelection ? (
           <div className="selection">
-            <b>{single ? label(single, lang) + single.octave : selected.length + ' ' + t.notes}</b>
-            <span>
-              {t.bar} {selected[0].bar}
-              {selected.at(-1)!.bar !== selected[0].bar ? ' – ' + selected.at(-1)!.bar : ''}
-            </span>
-            {mode === 'study' && (
+            <b>{single ? label(single, lang) + single.octave : summary.label}</b>
+            <span>{summary.bars}</span>
+            {mode === 'study' && span && selected.length > 0 && (
               <button
                 className="chip"
                 aria-pressed={only}
@@ -514,7 +539,7 @@ export function Player({
                 {t.only}
               </button>
             )}
-            {mode === 'study' && !focus && (
+            {mode === 'study' && selected.length > 0 && !focus && (
               <button
                 className="chip practice-selection"
                 disabled={!onPractice}
@@ -525,10 +550,12 @@ export function Player({
                 {t.train}
               </button>
             )}
-            <button className="chip hear-together" onClick={hearTogether}>
-              <AudioLines />
-              {t.together}
-            </button>
+            {selected.length > 0 && (
+              <button className="chip hear-together" onClick={hearTogether}>
+                <AudioLines />
+                {t.together}
+              </button>
+            )}
             <button onClick={() => pick([])} title={t.clear}>
               <X />
             </button>
@@ -539,6 +566,7 @@ export function Player({
             {performing ? t.performanceHint : view === 'source' ? t.sourceHint : t.instruction}
           </span>
         )}
+        <MidiBadge t={t} />
         <div className="legend">
           <span>
             <b />

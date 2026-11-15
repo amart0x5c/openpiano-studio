@@ -1,7 +1,12 @@
+import { MidiSettings } from './Midi'
+import { external } from '../../../shared/providers'
+import { ProviderEditor, useProviders } from './Providers'
+import type { Role } from '../../../shared/providers'
 import { ModelManager } from './Models'
 import { useState, type ReactNode } from 'react'
 import {
   SlidersHorizontal,
+  Piano,
   MessageCircle,
   Volume2,
   FolderOpen,
@@ -41,6 +46,7 @@ export function loadPreferences(): Preferences {
 }
 export type Configure = (changes: Partial<Preferences>) => void
 type Props = {
+  providerRole?: Role
   components: boolean
   info: StudioInfo
   t: Strings
@@ -53,6 +59,7 @@ type Props = {
 const sections = [
   ['general', SlidersHorizontal],
   ['sound', Volume2],
+  ['midi', Piano],
   ['assistant', MessageCircle],
   ['folders', FolderOpen],
   ['components', Boxes],
@@ -61,6 +68,7 @@ const sections = [
 
 export function Settings({
   components,
+  providerRole,
   info,
   t,
   language,
@@ -69,9 +77,11 @@ export function Settings({
   changeWorkspace,
   onError,
 }: Props) {
+  const { routes } = useProviders()
   const [section, pick] = useState<(typeof sections)[number][0]>(
-    components ? 'components' : 'general',
+    components ? 'components' : providerRole ? 'assistant' : 'general',
   )
+  const [role, selectRole] = useState<Role>(providerRole ?? 'chat')
   const [saved, setSaved] = useState(
     () => localStorage.getItem('instruction') || defaultInstruction,
   )
@@ -154,37 +164,51 @@ export function Settings({
             </>
           )}
           {section === 'assistant' && (
-            <div className="instruction-editor">
-              <label htmlFor="chat-instruction">{t.chatInstruction}</label>
-              <p>{t.instructionHelp}</p>
-              <textarea
-                id="chat-instruction"
-                spellCheck={false}
-                value={draft}
-                maxLength={maxInstructionLength}
-                onChange={(e) => setDraft(e.target.value)}
+            <>
+              <ProviderEditor
+                t={t}
+                role={role}
+                select={selectRole}
+                openModels={() => pick('components')}
               />
-              <footer>
-                <span>
-                  {draft.length} / {maxInstructionLength}
-                </span>
-                <button
-                  className="chip"
-                  onClick={() => saveInstruction(defaultInstruction)}
-                  disabled={saved === defaultInstruction && draft === saved}
-                >
-                  {t.restoreInstruction}
-                </button>
-                <button
-                  className="primary"
-                  onClick={() => saveInstruction(draft.trim())}
-                  disabled={!draft.trim() || draft.trim() === saved}
-                >
-                  {t.saveChanges}
-                </button>
-              </footer>
-            </div>
+              {role === 'chat' && (
+                <>
+                  <hr />
+                  <div className="instruction-editor">
+                    <label htmlFor="chat-instruction">{t.chatInstruction}</label>
+                    <p>{t.instructionHelp}</p>
+                    <textarea
+                      id="chat-instruction"
+                      spellCheck={false}
+                      value={draft}
+                      maxLength={maxInstructionLength}
+                      onChange={(e) => setDraft(e.target.value)}
+                    />
+                    <footer>
+                      <span>
+                        {draft.length} / {maxInstructionLength}
+                      </span>
+                      <button
+                        className="chip"
+                        onClick={() => saveInstruction(defaultInstruction)}
+                        disabled={saved === defaultInstruction && draft === saved}
+                      >
+                        {t.restoreInstruction}
+                      </button>
+                      <button
+                        className="primary"
+                        onClick={() => saveInstruction(draft.trim())}
+                        disabled={!draft.trim() || draft.trim() === saved}
+                      >
+                        {t.saveChanges}
+                      </button>
+                    </footer>
+                  </div>
+                </>
+              )}
+            </>
           )}
+          {section === 'midi' && <MidiSettings t={t} />}
           {section === 'sound' && (
             <>
               <div className="setting">
@@ -228,7 +252,7 @@ export function Settings({
           )}
           {section === 'components' && (
             <>
-              <ModelManager t={t.ai} />
+              <ModelManager t={t.ai} automatic={!external(routes.review)} />
               <hr />
               <div className="component">
                 <ScanLine />

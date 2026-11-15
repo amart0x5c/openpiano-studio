@@ -25,9 +25,11 @@ type Props = {
   t: Strings
   demo: boolean
   selected: Note[]
+  signs: Sign[]
+  currentRests: Sign[]
   active: Note[]
   playing: boolean
-  onPick: (notes: Note[], extend: boolean) => void
+  onPick: (notes: Note[], extend: boolean, signs?: Sign[]) => void
 }
 
 function cleanSVG(markup: string) {
@@ -83,7 +85,7 @@ function packLabels(el: HTMLElement) {
   })
 }
 type Hit = { n: Note; x: number; y: number; labelY: number }
-type Register = (paper: HTMLElement, hits: Hit[]) => () => void
+type Register = (paper: HTMLElement, hits: Hit[], symbols: Marking[]) => () => void
 type SurfaceProps = {
   register: Register
   notes: Note[]
@@ -113,8 +115,8 @@ const Surface = memo(function Surface({
   const [symbols, setSymbols] = useState<Marking[]>([])
   const [hits, setHits] = useState<Hit[]>([])
   useLayoutEffect(() => {
-    return register(paper.current!, hits)
-  }, [register, hits])
+    return register(paper.current!, hits, symbols)
+  }, [register, hits, symbols])
   useLayoutEffect(() => {
     const el = ref.current!
     if (!markup) return
@@ -263,6 +265,7 @@ const Surface = memo(function Surface({
 
 type Drag = {
   image?: HTMLImageElement
+  symbol?: HTMLButtonElement
   x: number
   y: number
   toX: number
@@ -311,11 +314,13 @@ function Panel({
   const pending = useRef(viewport[pane])
   const wheelAnchor = useRef<(() => void) | undefined>(undefined)
   const marquee = useRef<HTMLDivElement>(null)
-  const pages = useRef(new Map<HTMLElement, Hit[]>())
+  const pages = useRef(new Map<HTMLElement, { hits: Hit[]; symbols: Marking[] }>())
+  const marks = useRef(new Map<string, Set<HTMLElement>>())
   const nodes = useRef(new Map<string, HTMLElement>())
   const notes = useMemo(() => new Map(score.notes.map((n) => [n.id, n])), [score])
-  const state = useRef({ selected, active })
-  state.current = { selected, active }
+  const { signs, currentRests } = p
+  const state = useRef({ selected, active, signs, currentRests })
+  state.current = { selected, active, signs, currentRests }
   // A restored scroll offset is meaningful only after all pages have their height.
   useLayoutEffect(() => {
     const el = container.current!
@@ -371,18 +376,48 @@ function Panel({
     wheelAnchor.current?.()
     wheelAnchor.current = undefined
   }, [zoom])
-  const register = useCallback<Register>((paper, hits) => {
-    // Normalized positions stay valid across scrolling, zoom and panel resizing.
-    pages.current.set(paper, hits)
-    const targets = paper.querySelectorAll<HTMLElement>('.hit')
-    for (const node of targets) nodes.current.set(node.dataset.id!, node)
-    for (const n of state.current.selected) nodes.current.get(n.id)?.classList.add('selected')
-    for (const n of state.current.active) nodes.current.get(n.id)?.classList.add('sounding')
-    return () => {
-      pages.current.delete(paper)
-      for (const node of targets) nodes.current.delete(node.dataset.id!)
-    }
+  const paintSigns = useCallback((list: Sign[], name: string, on: boolean) => {
+    for (const sign of list)
+      marks.current.get(sign.id)?.forEach((el) => el.classList.toggle(name, on))
   }, [])
+  const register = useCallback<Register>(
+    (paper, hits, symbols) => {
+      // Normalized positions stay valid across scrolling, zoom and panel resizing.
+      pages.current.set(paper, { hits, symbols })
+      const buttons = paper.querySelectorAll<HTMLElement>('[data-mark]')
+      for (const el of buttons) {
+        const id = el.dataset.mark!
+        const group = marks.current.get(id) ?? new Set<HTMLElement>()
+        group.add(el)
+        marks.current.set(id, group)
+      }
+      paintSigns(state.current.signs, 'selected', true)
+      paintSigns(state.current.currentRests, 'sounding', true)
+      const targets = paper.querySelectorAll<HTMLElement>('.hit')
+      for (const node of targets) nodes.current.set(node.dataset.id!, node)
+      for (const n of state.current.selected) nodes.current.get(n.id)?.classList.add('selected')
+      for (const n of state.current.active) nodes.current.get(n.id)?.classList.add('sounding')
+      return () => {
+        pages.current.delete(paper)
+        for (const el of buttons) {
+          const id = el.dataset.mark!
+          const group = marks.current.get(id)
+          group?.delete(el)
+          if (!group?.size) marks.current.delete(id)
+        }
+        for (const node of targets) nodes.current.delete(node.dataset.id!)
+      }
+    },
+    [paintSigns],
+  )
+  useLayoutEffect(() => {
+    paintSigns(signs, 'selected', true)
+    return () => paintSigns(signs, 'selected', false)
+  }, [signs, paintSigns])
+  useLayoutEffect(() => {
+    paintSigns(currentRests, 'sounding', true)
+    return () => paintSigns(currentRests, 'sounding', false)
+  }, [currentRests, paintSigns])
   useLayoutEffect(() => {
     const el = container.current!
     const resize = new ResizeObserver(() => {
@@ -422,7 +457,8 @@ function Panel({
       pan.current = { x: e.clientX + el.scrollLeft, y: e.clientY + el.scrollTop }
       return
     }
-    if (e.button !== 0 || (e.target as Element).closest('.symbol')) return
+    if (e.button !== 0) return
+    const symbol = (e.target as Element).closest<HTMLButtonElement>('.symbol') ?? undefined
     const id = (e.target as HTMLElement).closest<HTMLElement>('.hit')?.dataset.id
     e.currentTarget.setPointerCapture(e.pointerId)
     const image = original
@@ -430,6 +466,7 @@ function Panel({
       : undefined
     drag.current = {
       image,
+      symbol,
       x: e.clientX,
       y: e.clientY,
       toX: e.clientX,
@@ -469,13 +506,16 @@ function Panel({
     if (!d) return
     cancel()
     if (Math.hypot(e.clientX - d.x, e.clientY - d.y) <= 5) {
+      // The scroll pane captures the pointer so a drag may start on a marking.
+      if (d.symbol) return d.symbol.click()
       const note = d.id && notes.get(d.id)
       p.onPick(note ? [note] : [], d.extend)
       return
     }
     const chosen: Note[] = []
+    const picked = new Map<string, Sign>()
     let region: Region | undefined
-    for (const [paper, hits] of pages.current) {
+    for (const [paper, { hits, symbols }] of pages.current) {
       // A crop belongs to one original image even if the pointer leaves that page.
       if (d.image && d.image.parentElement !== paper) continue
       const r = paper.getBoundingClientRect()
@@ -484,9 +524,13 @@ function Panel({
       const right = Math.min(1, (Math.max(d.x, e.clientX) - r.x) / r.width)
       const bottom = Math.min(1, (Math.max(d.y, e.clientY) - r.y) / r.height)
       if (right <= x || bottom <= y) continue
-      for (const h of hits) {
-        if (h.x >= x * 100 && h.x <= right * 100 && h.y >= y * 100 && h.y <= bottom * 100)
-          chosen.push(h.n)
+      // Use the same centre rule as noteheads. A long arc touching a corner
+      // should not select the entire phrase. Split marks share a semantic ID.
+      const inside = (h: { x: number; y: number }) =>
+        h.x >= x * 100 && h.x <= right * 100 && h.y >= y * 100 && h.y <= bottom * 100
+      for (const h of hits) if (inside(h)) chosen.push(h.n)
+      if (!original) {
+        for (const m of symbols) if (inside(m)) picked.set(m.sign.id, m.sign)
       }
       if (d.image && (right - x) * r.width > 5 && (bottom - y) * r.height > 5) {
         const page = Number(paper.closest<HTMLElement>('.page')!.dataset.page)
@@ -496,6 +540,7 @@ function Panel({
     p.onPick(
       chosen.sort((a, b) => a.start - b.start || a.midi - b.midi),
       false,
+      [...picked.values()].sort((a, b) => a.bar - b.bar || (a.at ?? -1) - (b.at ?? -1)),
     )
     if (region) onRegion(region)
   }
@@ -575,7 +620,11 @@ export function ScoreView(p: Props & { lang: Lang }) {
     setGuide(undefined)
     setRegion(undefined)
   }
+  const current = useRef(p)
+  current.current = p
   const onSign = useCallback((sign: Sign) => {
+    if (current.current.selected.length || current.current.signs.length)
+      current.current.onPick([], false)
     setGuide(sign)
     setRegion(undefined)
   }, [])
@@ -585,9 +634,9 @@ export function ScoreView(p: Props & { lang: Lang }) {
   }
   const panel = {
     ...p,
-    onPick: (notes: Note[], extend: boolean) => {
+    onPick: (notes: Note[], extend: boolean, signs?: Sign[]) => {
       clear()
-      p.onPick(notes, extend)
+      p.onPick(notes, extend, signs)
     },
   }
   useEffect(clear, [p.view, p.score, p.t])
@@ -710,6 +759,7 @@ export function ScoreView(p: Props & { lang: Lang }) {
         lang={p.lang}
         topic={{
           sign: guide,
+          signs: guide || region ? undefined : p.signs,
           region,
           notes: guide ? p.score.notes.filter((n) => guide.ids.includes(n.id)) : p.selected,
         }}

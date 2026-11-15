@@ -1,3 +1,4 @@
+import type { Route, Problem } from './providers'
 import catalog from '../../licenses/assistant.json'
 import type { Resources } from './resources'
 export const models = catalog.models
@@ -47,6 +48,8 @@ Use the supplied musical facts. Check earlier answers against them, correct mist
 Separate ideas with blank lines. Use Markdown when helpful, and ordinary music symbols instead of TeX.`
 
 export type Request = {
+  route?: Route
+  confirmed?: boolean
   instruction?: string
   id: string
   mode: 'chat' | 'review' | 'tempo'
@@ -56,4 +59,7 @@ export type Request = {
   image?: string
   history?: { role: 'user' | 'assistant'; content: string }[]
 }
-export type Answer = { text: string; error?: 'notReady' | 'cancelled' | 'modelError' | 'timeout' }
+export type Answer = {
+  text: string
+  error?: Problem | 'notReady' | 'cancelled' | 'modelError' | 'timeout'
+}

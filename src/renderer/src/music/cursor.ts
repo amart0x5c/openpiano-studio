@@ -1,4 +1,4 @@
-import type { Note } from './score'
+import type { Note, Rest } from './score'
 
 const epsilon = 1e-7
 const silence: Note[] = []
@@ -16,7 +16,7 @@ function indexAt(events: Frame[], beat: number) {
   return lo - 1
 }
 
-export function makeCursor(notes: Note[]) {
+export function makeCursor(notes: Note[], rests: Rest[] = []) {
   const changes = notes
     .flatMap((note) => [
       { at: note.start, note, down: true },
@@ -44,11 +44,26 @@ export function makeCursor(notes: Note[]) {
   function sounding(beat: number) {
     return frames[indexAt(frames, beat)]?.notes ?? silence
   }
+  // Explicitly selected rests are navigation targets, including silence at
+  // either end of a passage. They never add keys to the sounding frames.
+  if (rests.length) {
+    const times = new Set(starts.map((s) => s.at))
+    for (const rest of rests) {
+      if (times.has(rest.start)) continue
+      starts.push({ at: rest.start, notes: sounding(rest.start) })
+      times.add(rest.start)
+    }
+    starts.sort((a, b) => a.at - b.at)
+  }
   function pause(beat: number) {
     // A release can change a chord without a new attack. Preserve exactly what
     // was sounding. During a rest go back to the last audible group.
     const index = indexAt(frames, beat)
     const current = frames[index]
+    if (!current?.notes.length && rests.length) {
+      const rest = rests.findLast((r) => r.start <= beat + epsilon && r.start + r.length > beat)
+      if (rest) return { at: rest.start, notes: silence }
+    }
     return (current?.notes.length ? current : frames[index - 1]) ?? starts[0]
   }
   function nearest(beat: number) {

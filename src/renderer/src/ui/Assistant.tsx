@@ -1,16 +1,19 @@
+import { useProviders } from './Providers'
+import { external } from '../../../shared/providers'
 import { useState, useEffect, useContext, useRef, useMemo } from 'react'
 import { Send, X, RotateCcw, ScanEye, MessageCircle, Square, Settings2 } from 'lucide-react'
 import { Setup, useModels } from './Models'
 import { Reply } from './Reply'
 import { context, excerpt, tieGuide } from '../music/context'
 import type { Score } from '../music/score'
-import type { Topic, Region } from '../music/signs'
+import { selectionLabel, type Topic, type Region } from '../music/signs'
 import type { Strings, Lang } from '../i18n'
 import type { Review } from './useReview'
 
 function Report({ r, t, locate }: { r: Review; t: Strings; locate: (bar: number) => void }) {
   const a = t.ai
-  const s = useModels()
+  const setup = useContext(Setup)
+  const { configure } = useProviders()
   return (
     <div className="report">
       <div className="pack-head">
@@ -20,8 +23,12 @@ function Report({ r, t, locate }: { r: Review; t: Strings; locate: (bar: number)
             <Square />
           </button>
         ) : (
-          <button className="chip check-scan" disabled={!r.saved || !s?.active} onClick={r.check}>
-            {r.saved?.complete ? a.restart : a.review}
+          <button className="chip check-scan" disabled={!r.saved || !r.ready} onClick={r.check}>
+            {r.nextPage
+              ? t.providers.resumePage + ' ' + (r.nextPage + 1)
+              : r.saved?.complete
+                ? a.restart
+                : a.review}
           </button>
         )}
       </div>
@@ -29,6 +36,16 @@ function Report({ r, t, locate }: { r: Review; t: Strings; locate: (bar: number)
         <span>
           {t.page} {r.checking}
         </span>
+      )}
+      {!r.ready && (
+        <button className="chip" onClick={setup}>
+          {a.setup}
+        </button>
+      )}
+      {(!r.ready || r.error) && (
+        <button className="chip" onClick={() => configure('review')}>
+          {t.providers.settings}
+        </button>
       )}
       {r.error && <p role="alert">{r.error}</p>}
       {!r.checking && !r.error && r.saved?.complete && !r.saved.items.length && <p>{a.none}</p>}
@@ -110,21 +127,35 @@ export function Assistant({
   const a = t.ai,
     s = useModels(),
     setup = useContext(Setup)
+  const { routes, configure, confirm } = useProviders()
+  const route = routes.chat
+  const ready = route.provider === 'builtin' ? !!s?.active : !!route.model
   const [draft, write] = useState('')
   const [history, set] = useState<Message[]>([])
   const [full, whole] = useState(false)
   const [error, fail] = useState('')
   const [busy, wait] = useState(false)
   const [result, report] = useState(false)
+  const heading = result ? routes.review : route
+  useEffect(() => fail(''), [route])
   const [expanded, expand] = useState<Region>()
   const [crop, preview] = useState<{ region: Region; wider: boolean; url: string }>()
   const pending = useRef('')
   const list = useRef<HTMLDivElement>(null)
-  const selected = !!(topic.sign || topic.region || topic.notes.length)
+  const selected = !!(topic.sign || topic.region || topic.notes.length || topic.signs?.length)
   const key =
     topic.sign?.id ??
-    (topic.region ? JSON.stringify(topic.region) : topic.notes.map((n) => n.id).join())
+    (topic.region
+      ? JSON.stringify(topic.region)
+      : topic.notes.map((n) => n.id).join() + '|' + (topic.signs?.map((s) => s.id).join() ?? ''))
   const scope = full || !selected ? undefined : topic
+  const summary = useMemo(
+    () =>
+      scope && !scope.sign && (scope.notes.length || scope.signs?.length)
+        ? selectionLabel(scope.notes, scope.signs ?? [], t)
+        : undefined,
+    [key, full, t],
+  )
   const suggestedQuestion = scope?.sign ? a.guideAction : a.explain
   const region = scope?.region
   const wider = !!region && region === expanded
@@ -134,7 +165,13 @@ export function Assistant({
     return tieGuide(score, scope.notes, lang, t)
   }, [key, full, open, score, lang, t])
   function cancel() {
-    if (pending.current) void window.studio.stop(pending.current)
+    if (pending.current) {
+      void window.studio.stop(pending.current)
+      if (history.at(-1)?.role === 'user') {
+        write(history.at(-1)!.content)
+        set(history.slice(0, -1))
+      }
+    }
     pending.current = ''
     wait(false)
   }
@@ -179,9 +216,10 @@ export function Assistant({
       const top = last.getBoundingClientRect().top - panel.getBoundingClientRect().top
       if (top < 12) panel.scrollTop += top - 12
     }
-  }, [open, history, busy])
+  }, [open, history, busy, error])
   async function ask(question: string) {
-    if (!question.trim() || busy || !s?.active || (region && !image)) return
+    if (!question.trim() || busy || !ready || (region && !image)) return
+    if (external(route) && !(await confirm(route, 0, !!image))) return
     const id = (pending.current = crypto.randomUUID())
     const message: Message = { role: 'user', content: question.trim() }
     write('')
@@ -191,11 +229,13 @@ export function Assistant({
     try {
       const reply = await window.studio.ask({
         mode: 'chat',
+        route,
+        confirmed: external(route),
         instruction: localStorage.getItem('instruction') || undefined,
         id,
         question: message.content,
         history,
-        context: context(title, score, scope, lang, message.content, bpm, t),
+        context: context(external(route) ? '' : title, score, scope, lang, message.content, bpm, t),
         locale: t.nativeName,
         image: region ? image : undefined,
       })
@@ -207,7 +247,7 @@ export function Assistant({
       } else set([...history, message, { role: 'assistant', content: reply.text }])
     } catch {
       if (pending.current === id) {
-        fail(a.modelError)
+        fail(a.unknownFailure)
         write(question)
         set(history)
       }
@@ -219,13 +259,13 @@ export function Assistant({
     }
   }
   if (!open) return null
-  const locked = busy || !s?.active || !!(region && !image)
+  const locked = busy || !ready || !!(region && !image)
   return (
     <aside className="assistant" aria-label={a.assistant}>
       <div className="assistant-head">
         <MessageCircle />
         <strong>{a.assistant}</strong>
-        {s?.device && (
+        {heading.provider === 'builtin' && s?.device && (
           <span className="device-badge" title={[s.device, s.gpuName].filter(Boolean).join(' · ')}>
             {s.device === 'Vulkan' ? 'GPU' : 'CPU'}
           </span>
@@ -266,8 +306,17 @@ export function Assistant({
           </button>
         )}
       </div>
+      {heading.provider !== 'builtin' && (
+        <button
+          className="provider-line"
+          title={t.providers.settings}
+          onClick={() => configure(result ? 'review' : 'chat')}
+        >
+          {t.providers[heading.provider]} · {heading.model}
+        </button>
+      )}
       <div className="messages" ref={list} aria-live="polite">
-        {result && (s?.active || review.saved?.complete) ? (
+        {result ? (
           <Report t={t} r={review} locate={locate} />
         ) : (
           <>
@@ -302,17 +351,20 @@ export function Assistant({
                 </label>
               </div>
             )}
-            {scope?.notes.length && !scope.sign ? (
-              <strong>
-                {t.bar} {scope.notes[0].bar} · {scope.notes.length} {t.notes}
+            {summary && (
+              <strong className="selection-summary">
+                {summary.bars} · {summary.label}
               </strong>
-            ) : null}
-            {!s?.active ? (
+            )}
+            {!ready ? (
               <>
                 <p>{s?.progress ? a[s.progress.phase] : a.notReady}</p>
                 <button className="chip" onClick={setup}>
                   <Settings2 />
                   {a.setup}
+                </button>
+                <button className="chip" onClick={() => configure('chat')}>
+                  {t.providers.settings}
                 </button>
               </>
             ) : (
@@ -341,11 +393,26 @@ export function Assistant({
               ),
             )}
             {busy && <p role="status">{a.answering}</p>}
-            {error && <p role="alert">{error}</p>}
+            {error && (
+              <>
+                <p role="alert">{error}</p>
+                {external(route) && <p>{t.providers.billing}</p>}
+                <button
+                  className="chip"
+                  disabled={locked || !draft.trim()}
+                  onClick={() => ask(draft)}
+                >
+                  {t.providers.retry}
+                </button>
+                <button className="chip" onClick={() => configure('chat')}>
+                  {t.providers.settings}
+                </button>
+              </>
+            )}
           </>
         )}
       </div>
-      {(!result || (!s?.active && !review.saved?.complete)) && (
+      {!result && (
         <form
           onSubmit={(e) => {
             e.preventDefault()
@@ -353,6 +420,7 @@ export function Assistant({
           }}
         >
           <textarea
+            readOnly={busy}
             value={draft}
             maxLength={2200}
             onChange={(e) => write(e.target.value)}

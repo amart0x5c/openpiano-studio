@@ -1,3 +1,6 @@
+import { MidiInput } from './ui/Midi'
+import { ProviderSettings } from './ui/Providers'
+import type { Role } from '../../shared/providers'
 import { Setup, FirstModel, ModelActivity } from './ui/Models'
 import { useEffect, useState, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -81,6 +84,7 @@ function App({
     setPrefs((old) => ({ ...old, ...updates }))
   }
   const [section, setSection] = useState<Section>('session')
+  const [providerRole, setProviderRole] = useState<Role>()
   const [components, openComponents] = useState(false)
   const [mode, setMode] = useState<Mode>('study')
   const [pieceId, setPieceId] = useState(restored?.id ?? 'demo')
@@ -128,6 +132,7 @@ function App({
   function go(next: Section) {
     if (unavailable.has(next)) return
     openComponents(false)
+    setProviderRole(undefined)
     setSection(next)
     setFocus(false)
     setError('')
@@ -263,279 +268,291 @@ function App({
     </button>
   )
   return (
-    <Setup.Provider
-      value={() => {
-        go('settings')
-        openComponents(true)
-      }}
-    >
-      <div
-        className={'app' + (prefs.compact ? ' compact' : '') + (focus ? ' focused' : '')}
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => {
-          e.preventDefault()
-          if (!modal && e.dataTransfer.files.length) startImport(Array.from(e.dataTransfer.files))
+    <MidiInput>
+      <ProviderSettings
+        t={t}
+        configure={(role) => {
+          go('settings')
+          setProviderRole(role)
         }}
       >
-        {!focus && (
-          <nav aria-label={t.side}>
-            <Mark />
-            {destinations.map(([id, Icon]) => (
-              <button
-                key={id}
-                data-nav={id}
-                aria-pressed={section === id}
-                aria-label={t[id]}
-                {...navigationProps(id)}
-                onClick={() => go(id)}
-              >
-                <Icon />
-                <span>{t[id]}</span>
-              </button>
-            ))}
-            <button
-              className="collapse"
-              title={prefs.compact ? t.expand : t.collapse}
-              onClick={() => configure({ compact: !prefs.compact })}
-            >
-              {prefs.compact ? <PanelLeftOpen /> : <PanelLeftClose />}
-            </button>
-          </nav>
-        )}
-        <div className="content">
-          {!focus && (
-            <header>
-              <div className="brand">
-                <div>
-                  OpenPiano<small>Studio</small>
-                </div>
-              </div>
-              {section === 'session' && (
-                <div className="modes" aria-label={t.modes}>
-                  {(['study', 'train', 'perform'] as const).map((id) => (
-                    <button
-                      key={id}
-                      data-mode={id}
-                      aria-pressed={mode === id}
-                      {...navigationProps(id)}
-                      onClick={() => setMode(id)}
-                    >
-                      {t[id]}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {section !== 'settings' && <ModelActivity t={t.ai} />}
-              {importButton}
-            </header>
-          )}
-          {error && !modal && (
-            <div className="warn" role="alert">
-              {error}
-              <button title={t.close} onClick={() => setError('')}>
-                <X />
-              </button>
-            </div>
-          )}
-          <div className="player" hidden={section !== 'session'}>
-            <Player
-              key={current}
-              restored={current === 0 ? restored : undefined}
-              title={displayTitle}
-              {...{ piece, pieceId, t, prefs, configure, focus, mode, exercise, saveExercise }}
-              onPractice={unavailable.has('train') ? undefined : () => setMode('train')}
-              demo={piece === demoPiece}
-              lang={noteLang}
-              onFocus={() => setFocus(!focus)}
-              paused={section !== 'session' || !!modal}
-              onError={reportError}
-            />
-          </div>
-          {section === 'library' && (
-            <main className="library page-content">
-              <h1>{t.library}</h1>
-              {[{ id: 'demo', title: t.demo, date: 0, pageCount: 1 }, ...entries].map((e) => (
-                <div
-                  className="library-entry"
-                  key={e.id}
-                  onContextMenu={(event) => {
-                    if (e.id === 'demo') return
-                    event.preventDefault()
-                    setTarget(e)
-                    const popup = menu.current!
-                    popup.showPopover()
-                    popup.style.left =
-                      Math.min(event.clientX, innerWidth - popup.offsetWidth - 8) + 'px'
-                    popup.style.top =
-                      Math.min(event.clientY, innerHeight - popup.offsetHeight - 8) + 'px'
-                    popup.querySelector('button')?.focus()
-                  }}
-                >
-                  <button className="open-piece" onClick={() => reopen(e.id)}>
-                    {e.id === 'demo' ? <Mark /> : <Music2 />}
-                    <div>
-                      {e.title}
-                      <small>
-                        {e.id === 'demo'
-                          ? t.example
-                          : new Date(e.date).toLocaleDateString(lang) +
-                            ' · ' +
-                            e.pageCount +
-                            ' ' +
-                            t.pages}
-                      </small>
-                    </div>
-                    {pieceId === e.id && <span className="tag">{t.resume}</span>}
-                    <ChevronRight />
-                  </button>
-                  {e.id !== 'demo' && (
-                    <>
-                      <button
-                        className="edit-piece"
-                        title={t.renamePiece}
-                        aria-label={t.renamePiece + ' · ' + e.title}
-                        onClick={() => editEntry(e, 'rename-piece')}
-                      >
-                        <Pencil />
-                      </button>
-                      <button
-                        className="remove-piece"
-                        title={t.deletePiece}
-                        aria-label={t.deletePiece + ' · ' + e.title}
-                        onClick={() => editEntry(e, 'delete-piece')}
-                      >
-                        <Trash2 />
-                      </button>
-                    </>
-                  )}
-                </div>
-              ))}
-              <div className="library-menu" popover="auto" ref={menu}>
-                <button onClick={() => target && editEntry(target, 'rename-piece')}>
-                  <Pencil />
-                  {t.renamePiece}
-                </button>
-                <button onClick={() => target && editEntry(target, 'delete-piece')}>
-                  <Trash2 />
-                  {t.deletePiece}
-                </button>
-              </div>
-              {!entries.length && <p>{t.empty}</p>}
-            </main>
-          )}
-          {(section === 'exercises' || section === 'progress') && (
-            <Activity
-              {...{ entries, journal, lang, section, t }}
-              open={reopen}
-              remove={(item) => saveExercise(item, true)}
-              resume={() => {
-                go('session')
-                if (section === 'exercises' && !unavailable.has('train')) setMode('train')
-              }}
-            />
-          )}
-          {section === 'settings' && (
-            <Settings
-              components={components}
-              {...{ info, t, language, prefs, configure, changeWorkspace }}
-              onError={reportError}
-            />
-          )}
-        </div>
-        <dialog
-          ref={dialog}
-          className={modal || ''}
-          aria-labelledby="dialog-heading"
-          onCancel={(e) => {
-            e.preventDefault()
-            if (modal !== 'welcome' && !saving) close()
+        <Setup.Provider
+          value={() => {
+            go('settings')
+            openComponents(true)
           }}
         >
-          {modal !== 'welcome' && modal !== 'delete-piece' && modal !== 'rename-piece' && (
-            <button className="close" title={t.close} onClick={close}>
-              <X />
-            </button>
-          )}
-          {modal === 'rename-piece' && target && (
-            <form
-              onSubmit={(event) => {
-                event.preventDefault()
-                void renamePiece()
+          <div
+            className={'app' + (prefs.compact ? ' compact' : '') + (focus ? ' focused' : '')}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault()
+              if (!modal && e.dataTransfer.files.length)
+                startImport(Array.from(e.dataTransfer.files))
+            }}
+          >
+            {!focus && (
+              <nav aria-label={t.side}>
+                <Mark />
+                {destinations.map(([id, Icon]) => (
+                  <button
+                    key={id}
+                    data-nav={id}
+                    aria-pressed={section === id}
+                    aria-label={t[id]}
+                    {...navigationProps(id)}
+                    onClick={() => go(id)}
+                  >
+                    <Icon />
+                    <span>{t[id]}</span>
+                  </button>
+                ))}
+                <button
+                  className="collapse"
+                  title={prefs.compact ? t.expand : t.collapse}
+                  onClick={() => configure({ compact: !prefs.compact })}
+                >
+                  {prefs.compact ? <PanelLeftOpen /> : <PanelLeftClose />}
+                </button>
+              </nav>
+            )}
+            <div className="content">
+              {!focus && (
+                <header>
+                  <div className="brand">
+                    <div>
+                      OpenPiano<small>Studio</small>
+                    </div>
+                  </div>
+                  {section === 'session' && (
+                    <div className="modes" aria-label={t.modes}>
+                      {(['study', 'train', 'perform'] as const).map((id) => (
+                        <button
+                          key={id}
+                          data-mode={id}
+                          aria-pressed={mode === id}
+                          {...navigationProps(id)}
+                          onClick={() => setMode(id)}
+                        >
+                          {t[id]}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {section !== 'settings' && <ModelActivity t={t.ai} />}
+                  {importButton}
+                </header>
+              )}
+              {error && !modal && (
+                <div className="warn" role="alert">
+                  {error}
+                  <button title={t.close} onClick={() => setError('')}>
+                    <X />
+                  </button>
+                </div>
+              )}
+              <div className="player" hidden={section !== 'session'}>
+                <Player
+                  key={current}
+                  restored={current === 0 ? restored : undefined}
+                  title={displayTitle}
+                  {...{ piece, pieceId, t, prefs, configure, focus, mode, exercise, saveExercise }}
+                  onPractice={unavailable.has('train') ? undefined : () => setMode('train')}
+                  demo={piece === demoPiece}
+                  lang={noteLang}
+                  onFocus={() => setFocus(!focus)}
+                  paused={section !== 'session' || !!modal}
+                  onError={reportError}
+                />
+              </div>
+              {section === 'library' && (
+                <main className="library page-content">
+                  <h1>{t.library}</h1>
+                  {[{ id: 'demo', title: t.demo, date: 0, pageCount: 1 }, ...entries].map((e) => (
+                    <div
+                      className="library-entry"
+                      key={e.id}
+                      onContextMenu={(event) => {
+                        if (e.id === 'demo') return
+                        event.preventDefault()
+                        setTarget(e)
+                        const popup = menu.current!
+                        popup.showPopover()
+                        popup.style.left =
+                          Math.min(event.clientX, innerWidth - popup.offsetWidth - 8) + 'px'
+                        popup.style.top =
+                          Math.min(event.clientY, innerHeight - popup.offsetHeight - 8) + 'px'
+                        popup.querySelector('button')?.focus()
+                      }}
+                    >
+                      <button className="open-piece" onClick={() => reopen(e.id)}>
+                        {e.id === 'demo' ? <Mark /> : <Music2 />}
+                        <div>
+                          {e.title}
+                          <small>
+                            {e.id === 'demo'
+                              ? t.example
+                              : new Date(e.date).toLocaleDateString(lang) +
+                                ' · ' +
+                                e.pageCount +
+                                ' ' +
+                                t.pages}
+                          </small>
+                        </div>
+                        {pieceId === e.id && <span className="tag">{t.resume}</span>}
+                        <ChevronRight />
+                      </button>
+                      {e.id !== 'demo' && (
+                        <>
+                          <button
+                            className="edit-piece"
+                            title={t.renamePiece}
+                            aria-label={t.renamePiece + ' · ' + e.title}
+                            onClick={() => editEntry(e, 'rename-piece')}
+                          >
+                            <Pencil />
+                          </button>
+                          <button
+                            className="remove-piece"
+                            title={t.deletePiece}
+                            aria-label={t.deletePiece + ' · ' + e.title}
+                            onClick={() => editEntry(e, 'delete-piece')}
+                          >
+                            <Trash2 />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  ))}
+                  <div className="library-menu" popover="auto" ref={menu}>
+                    <button onClick={() => target && editEntry(target, 'rename-piece')}>
+                      <Pencil />
+                      {t.renamePiece}
+                    </button>
+                    <button onClick={() => target && editEntry(target, 'delete-piece')}>
+                      <Trash2 />
+                      {t.deletePiece}
+                    </button>
+                  </div>
+                  {!entries.length && <p>{t.empty}</p>}
+                </main>
+              )}
+              {(section === 'exercises' || section === 'progress') && (
+                <Activity
+                  {...{ entries, journal, lang, section, t }}
+                  open={reopen}
+                  remove={(item) => saveExercise(item, true)}
+                  resume={() => {
+                    go('session')
+                    if (section === 'exercises' && !unavailable.has('train')) setMode('train')
+                  }}
+                />
+              )}
+              {section === 'settings' && (
+                <Settings
+                  components={components}
+                  providerRole={providerRole}
+                  {...{ info, t, language, prefs, configure, changeWorkspace }}
+                  onError={reportError}
+                />
+              )}
+            </div>
+            <dialog
+              ref={dialog}
+              className={modal || ''}
+              aria-labelledby="dialog-heading"
+              onCancel={(e) => {
+                e.preventDefault()
+                if (modal !== 'welcome' && !saving) close()
               }}
             >
-              <h2 id="dialog-heading">{t.renameTitle}</h2>
-              <label>
-                {t.pieceTitle}
-                <input
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  maxLength={200}
-                  disabled={saving}
-                />
-              </label>
-              {error && <p role="alert">{error}</p>}
-              <footer>
-                <button type="button" className="chip" disabled={saving} onClick={close}>
-                  {t.cancel}
+              {modal !== 'welcome' && modal !== 'delete-piece' && modal !== 'rename-piece' && (
+                <button className="close" title={t.close} onClick={close}>
+                  <X />
                 </button>
-                <button
-                  className="primary"
-                  disabled={saving || !name.trim() || name.trim() === target.title}
+              )}
+              {modal === 'rename-piece' && target && (
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    void renamePiece()
+                  }}
                 >
-                  {t.saveChanges}
-                </button>
-              </footer>
-            </form>
-          )}
-          {modal === 'delete-piece' && target && (
-            <>
-              <h2 id="dialog-heading">{t.deleteTitle}</h2>
-              <strong>{target.title}</strong>
-              <p>{t.deleteHint}</p>
-              {error && <p role="alert">{error}</p>}
-              <footer>
-                <button className="chip" disabled={saving} onClick={close}>
-                  {t.cancel}
-                </button>
-                <button className="confirm-delete" disabled={saving} onClick={deletePiece}>
-                  <Trash2 /> {t.deletePiece}
-                </button>
-              </footer>
-            </>
-          )}
-          {modal === 'import' && (
-            <Import t={t} available={info.engine} open={open} close={close} dropped={files} />
-          )}
-          {modal === 'welcome' && (
-            <>
-              <div className="hero">
-                <Mark />
-                <div className="motif" aria-hidden="true">
-                  {Array.from({ length: 10 }, (_, i) => (
-                    <i key={i} />
-                  ))}
-                </div>
-              </div>
-              <h2 id="dialog-heading">{t.welcome}</h2>
-              <p>{t.intro}</p>
-              {language}
-              <div className="ready">
-                <CheckCircle2 />
-                <div>
-                  <strong>{t.ready}</strong>
-                  <p>{info.engine ? t.includes : t.missing}</p>
-                </div>
-              </div>
-              <FirstModel t={t.ai} close={close} />
-              <button className="primary" onClick={close}>
-                {t.ai.without}
-                <ChevronRight />
-              </button>
-            </>
-          )}
-        </dialog>
-      </div>
-    </Setup.Provider>
+                  <h2 id="dialog-heading">{t.renameTitle}</h2>
+                  <label>
+                    {t.pieceTitle}
+                    <input
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      maxLength={200}
+                      disabled={saving}
+                    />
+                  </label>
+                  {error && <p role="alert">{error}</p>}
+                  <footer>
+                    <button type="button" className="chip" disabled={saving} onClick={close}>
+                      {t.cancel}
+                    </button>
+                    <button
+                      className="primary"
+                      disabled={saving || !name.trim() || name.trim() === target.title}
+                    >
+                      {t.saveChanges}
+                    </button>
+                  </footer>
+                </form>
+              )}
+              {modal === 'delete-piece' && target && (
+                <>
+                  <h2 id="dialog-heading">{t.deleteTitle}</h2>
+                  <strong>{target.title}</strong>
+                  <p>{t.deleteHint}</p>
+                  {error && <p role="alert">{error}</p>}
+                  <footer>
+                    <button className="chip" disabled={saving} onClick={close}>
+                      {t.cancel}
+                    </button>
+                    <button className="confirm-delete" disabled={saving} onClick={deletePiece}>
+                      <Trash2 /> {t.deletePiece}
+                    </button>
+                  </footer>
+                </>
+              )}
+              {modal === 'import' && (
+                <Import t={t} available={info.engine} open={open} close={close} dropped={files} />
+              )}
+              {modal === 'welcome' && (
+                <>
+                  <div className="hero">
+                    <Mark />
+                    <div className="motif" aria-hidden="true">
+                      {Array.from({ length: 10 }, (_, i) => (
+                        <i key={i} />
+                      ))}
+                    </div>
+                  </div>
+                  <h2 id="dialog-heading">{t.welcome}</h2>
+                  <p>{t.intro}</p>
+                  {language}
+                  <div className="ready">
+                    <CheckCircle2 />
+                    <div>
+                      <strong>{t.ready}</strong>
+                      <p>{info.engine ? t.includes : t.missing}</p>
+                    </div>
+                  </div>
+                  <FirstModel t={t.ai} close={close} />
+                  <button className="primary" onClick={close}>
+                    {t.ai.without}
+                    <ChevronRight />
+                  </button>
+                </>
+              )}
+            </dialog>
+          </div>
+        </Setup.Provider>
+      </ProviderSettings>
+    </MidiInput>
   )
 }
 async function start() {

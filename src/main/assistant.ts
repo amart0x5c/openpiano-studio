@@ -1,3 +1,4 @@
+import { Providers, ProviderError } from './providers'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { createServer } from 'node:net'
@@ -89,7 +90,10 @@ export class Assistant {
   private queue: Promise<void> = Promise.resolve()
   private tasks = new Map<string, AbortController>()
   private version = 0
-  constructor(private store: ModelStore) {}
+  constructor(
+    private store: ModelStore,
+    readonly providers: Providers,
+  ) {}
   private release() {
     clearTimeout(this.idle)
     this.child?.kill()
@@ -207,8 +211,9 @@ export class Assistant {
     throw Error('Engine failed to start')
   }
   private async run(q: Request, signal: AbortSignal) {
-    clearTimeout(this.idle)
-    if (!this.child || this.child.exitCode !== null) {
+    const route = q.route?.provider !== 'builtin' ? q.route : undefined
+    if (!route) clearTimeout(this.idle)
+    if (!route && (!this.child || this.child.exitCode !== null)) {
       try {
         await this.start(this.store.status.cpu, signal)
       } catch (error) {
@@ -240,20 +245,22 @@ export class Assistant {
       if (review) content.push(image)
       else content.unshift(image)
     }
+    const messages = [
+      { role: 'system', content: systemInstruction(q) },
+      ...history,
+      { role: 'user', content: q.image || !route ? content : text },
+    ]
+    if (route) {
+      const answer = await this.providers.complete(q, route, messages, signal)
+      return review ? answer : answerText(answer)
+    }
     const res = await fetch(this.url + '/v1/chat/completions', {
       method: 'POST',
       signal,
       redirect: 'error',
       headers: { 'content-type': 'application/json', authorization: 'Bearer ' + this.key },
       body: JSON.stringify({
-        messages: [
-          {
-            role: 'system',
-            content: systemInstruction(q),
-          },
-          ...history,
-          { role: 'user', content },
-        ],
+        messages,
         max_tokens: q.mode === 'tempo' ? 32 : review ? 460 : 750,
         temperature: review ? 0 : 0.24,
         ...(review ? { response_format: { type: 'json_object' } } : {}),
@@ -266,8 +273,11 @@ export class Assistant {
     return review ? answer : answerText(answer)
   }
   ask(q: Request): Promise<Answer> {
-    if (!this.store.status.active || !q || this.tasks.has(q.id) || this.tasks.size >= 5)
+    const builtin = !q?.route || q.route.provider === 'builtin'
+    if (!q || (builtin && !this.store.status.active))
       return Promise.resolve({ text: '', error: 'notReady' })
+    if (this.tasks.has(q.id) || this.tasks.size >= 5)
+      return Promise.resolve({ text: '', error: 'busyServer' })
     const controller = new AbortController()
     const version = this.version
     this.tasks.set(q.id, controller)
@@ -278,20 +288,28 @@ export class Assistant {
         signal.throwIfAborted()
         if (version !== this.version) throw Error('Model changed')
         return { text: await this.run(q, signal) }
-      } catch {
-        if (!signal.aborted || timeout.aborted) this.release()
+      } catch (error) {
+        if (builtin && (!signal.aborted || timeout.aborted)) this.release()
         return {
           text: '',
           error: controller.signal.aborted
             ? 'cancelled'
             : timeout.aborted
-              ? 'timeout'
-              : 'modelError',
+              ? builtin
+                ? 'timeout'
+                : 'networkTimeout'
+              : error instanceof ProviderError
+                ? error.problem
+                : builtin
+                  ? 'modelError'
+                  : 'unknownFailure',
         }
       } finally {
         this.tasks.delete(q.id)
-        clearTimeout(this.idle)
-        this.idle = setTimeout(() => this.release(), 5 * 60 * 1000)
+        if (builtin) {
+          clearTimeout(this.idle)
+          this.idle = setTimeout(() => this.release(), 5 * 60 * 1000)
+        }
       }
     })
     this.queue = task.then(() => {})

@@ -1,3 +1,4 @@
+import type { Route, ProviderAction, ProviderResult } from './providers'
 import type { Action, Status, Request, Answer } from './ai'
 export type ScorePage = { xml: string; image?: string }
 export type Piece = { title: string; pages: ScorePage[] }
@@ -22,6 +23,12 @@ export type Exercise = {
 export type Activity = { seconds: number; bar: number; date: number }
 export type Journal = { exercises: Exercise[]; playback: Record<string, Activity> }
 export interface Studio {
+  provider(
+    action: ProviderAction,
+    route: Route,
+    key?: string,
+    remember?: boolean,
+  ): Promise<ProviderResult>
   aiStatus(): Promise<Status>
   onStatus(update: (s: Status) => void): () => void
   manage(action: Action, id?: string): Promise<void>

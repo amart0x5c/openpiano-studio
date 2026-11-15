@@ -1,3 +1,5 @@
+import { useProviders } from './Providers'
+import { external } from '../../../shared/providers'
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { excerpt, opening } from '../music/context'
 import { applyReview, findings, type Finding, type ReviewData } from '../music/review'
@@ -10,11 +12,17 @@ const locale = (t: Strings) => t.nativeName
 const empty: ReviewData = { complete: false, items: [] }
 export function useReview(piece: Piece, id: string, t: Strings, paused: boolean) {
   const models = useModels()
+  const { routes, confirm } = useProviders()
+  const route = routes.review
+  const ready = route.provider === 'builtin' ? !!models?.active : !!route.model
+  const remote = external(route)
   const [saved, set] = useState<ReviewData>()
   const [checking, show] = useState(0)
   const [error, fail] = useState('')
   const running = useRef('')
   const attempted = useRef(false)
+  // Keep completed pages for a manual retry, without marking a partial pass complete.
+  const progress = useRef<{ next: number; items: Finding[] }>({ next: 0, items: [] })
   const available = id !== 'demo' && piece.pages.some((p) => p.image)
   const tempo = saved?.items.find((i) => i.tempo && i.decision === 'accepted')?.tempo
   const corrected = useMemo(
@@ -69,15 +77,21 @@ export function useReview(piece: Piece, id: string, t: Strings, paused: boolean)
     show(0)
   }
   async function check() {
-    if (!available || !saved || !models?.active || running.current) return
+    if (!available || !saved || !ready || running.current) return
+    const resume = progress.current
+    if (
+      remote &&
+      !(await confirm(route, piece.pages.slice(resume.next).filter((p) => p.image).length))
+    )
+      return
     attempted.current = true
     const token = (running.current = crypto.randomUUID())
     fail('')
     try {
       const score = parsePiece(piece)
-      const items = saved.items.filter((i) => i.decision)
+      const items = [...saved.items.filter((i) => i.decision), ...resume.items]
       for (const [page, p] of piece.pages.entries()) {
-        if (!p.image) continue
+        if (!p.image || page < resume.next) continue
         show(page + 1)
         const image = await excerpt(p.image)
         if (running.current !== token) return
@@ -90,6 +104,8 @@ export function useReview(piece: Piece, id: string, t: Strings, paused: boolean)
         })
         const reply = await window.studio.ask({
           mode: 'review',
+          route,
+          confirmed: remote,
           id: token,
           locale: locale(t),
           question: 'Read only printed marks in this image.',
@@ -108,6 +124,8 @@ export function useReview(piece: Piece, id: string, t: Strings, paused: boolean)
           if (crop) {
             const tempo = await window.studio.ask({
               mode: 'tempo',
+              route,
+              confirmed: remote,
               id: token,
               locale: locale(t),
               question: 'Read the quarter-note metronome mark, or return zero.',
@@ -115,6 +133,10 @@ export function useReview(piece: Piece, id: string, t: Strings, paused: boolean)
               image: crop,
             })
             if (running.current !== token) return
+            if (tempo.error) {
+              fail(t.ai[tempo.error])
+              return
+            }
             if (tempo.text) {
               const value = JSON.parse(tempo.text).bpm
               if (Number.isInteger(value) && value > 0)
@@ -138,10 +160,12 @@ export function useReview(piece: Piece, id: string, t: Strings, paused: boolean)
           )
             items.push(f)
         }
+        progress.current = { next: page + 1, items: items.filter((i) => !saved.items.includes(i)) }
       }
+      progress.current = { next: 0, items: [] }
       persist({ complete: true, items })
     } catch {
-      fail(t.ai.checkError)
+      if (running.current === token) fail(t.ai.checkError)
     } finally {
       if (running.current === token) {
         running.current = ''
@@ -149,6 +173,13 @@ export function useReview(piece: Piece, id: string, t: Strings, paused: boolean)
       }
     }
   }
+  const builtinId = route.provider === 'builtin' ? models?.active : undefined
+  useEffect(() => {
+    progress.current = { next: 0, items: [] }
+    attempted.current = false
+    fail('')
+    return cancel
+  }, [route, builtinId])
   useEffect(() => {
     if (
       saved &&
@@ -156,14 +187,16 @@ export function useReview(piece: Piece, id: string, t: Strings, paused: boolean)
       available &&
       !paused &&
       !attempted.current &&
-      models?.active &&
-      models.autoReview
+      ready &&
+      !remote &&
+      models?.autoReview
     )
       void check()
-  }, [saved, available, paused, models?.active, models?.autoReview])
+  }, [saved, available, paused, ready, remote, route, builtinId, models?.autoReview])
   useEffect(() => {
     if (models && !models.autoReview) cancel()
   }, [models?.autoReview])
+
   function decide(index: number, decision: Finding['decision']) {
     if (saved)
       persist({
@@ -171,6 +204,18 @@ export function useReview(piece: Piece, id: string, t: Strings, paused: boolean)
         items: saved.items.map((f, i) => (i === index ? { ...f, decision } : f)),
       })
   }
-  return { available, corrected, tempo, saved, check, cancel, checking, error, decide }
+  return {
+    available,
+    ready,
+    nextPage: progress.current.next,
+    corrected,
+    tempo,
+    saved,
+    check,
+    cancel,
+    checking,
+    error,
+    decide,
+  }
 }
 export type Review = ReturnType<typeof useReview>

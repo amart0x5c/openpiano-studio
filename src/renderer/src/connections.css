@@ -1,0 +1,236 @@
+.providers,
+.midi-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+}
+.settings-grid .card {
+  min-width: 0;
+}
+.provider-tabs {
+  display: flex;
+  gap: 6px;
+  background: #f4f5fa;
+  border-radius: 14px;
+  padding: 5px;
+}
+.provider-tabs button {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-width: 0;
+  white-space: normal;
+  text-wrap: balance;
+  flex: 1;
+  gap: 2px;
+  padding: 9px 10px;
+  border: 1px solid transparent;
+}
+.provider-tabs button[aria-pressed='true'] {
+  background: white;
+  border-color: var(--line);
+  box-shadow: 0 1px 4px #2924590b;
+}
+.provider-tabs small {
+  font-weight: 550;
+  color: var(--muted);
+}
+.providers label,
+.midi-settings label {
+  font-weight: 650;
+}
+.card .providers .setting {
+  margin: 0;
+  min-height: 36px;
+  gap: 10px;
+}
+.providers p,
+.midi-settings p,
+.send-confirmation p,
+.send-confirmation small {
+  color: var(--muted);
+  line-height: 1.55;
+  font-size: 13px;
+}
+.providers p[role='alert'],
+.midi-settings p[role='alert'] {
+  color: #9e3c1c;
+  background: #fff6ef;
+  padding: 10px 12px;
+  border-radius: 10px;
+}
+.providers input:not([type='checkbox']) {
+  width: 100%;
+  display: block;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 9px 12px;
+  font-weight: 550;
+  margin-top: 6px;
+}
+.card .providers select,
+.card .midi-settings select {
+  min-width: min(190px, 50%);
+  max-width: 65%;
+  text-overflow: ellipsis;
+}
+.card .providers #provider {
+  width: 370px;
+  max-width: calc(100% - 105px);
+}
+@media (max-width: 1080px) {
+  .card .providers .setting:has(#provider) {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .card .providers #provider {
+    width: 100%;
+    max-width: 100%;
+  }
+}
+.provider-actions {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.provider-actions span {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  color: var(--teal);
+  flex: 1;
+}
+.provider-actions svg {
+  width: 15px;
+}
+.send-confirmation {
+  max-width: 460px;
+  overflow-wrap: anywhere;
+}
+.send-confirmation small,
+.send-confirmation strong {
+  display: block;
+}
+.send-confirmation p {
+  margin-top: 12px;
+}
+.provider-line {
+  padding: 6px 14px;
+  color: var(--purple);
+  font-size: 12px;
+  min-height: 30px;
+  justify-content: flex-start;
+  display: block;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: var(--tint);
+  border-radius: 0;
+}
+
+.midi-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 22%;
+  overflow: hidden;
+  white-space: nowrap;
+  color: var(--teal);
+  font-size: 12px;
+}
+.midi-control {
+  display: grid;
+  gap: 5px;
+  margin-top: 6px;
+}
+.card .midi-control .setting {
+  margin: 0;
+  min-height: 24px;
+  gap: 12px;
+}
+.midi-control input {
+  flex-shrink: 0;
+}
+.midi-control p {
+  margin: 0;
+}
+.midi-control button {
+  justify-self: start;
+}
+.midi-test {
+  display: grid;
+  gap: 8px;
+  background: #f5f6fb;
+  border-radius: 12px;
+  padding: 16px;
+}
+.midi-test div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.midi-test strong {
+  color: var(--purple);
+}
+.key.midi-held:not(.active),
+.key.midi-held:not(.active):hover {
+  background: linear-gradient(#ffd78c, #ec973a);
+  border-color: #b56b19;
+}
+.key.midi-sustained:not(.active) {
+  box-shadow: inset 0 -5px #ed9e42;
+}
+.key.midi-held i,
+.key.midi-sustained i {
+  background: #ffad34;
+  outline: 1px solid white;
+  width: 8px;
+  height: 8px;
+  bottom: 32%;
+}
+.key.midi-held:not(.active) span {
+  color: #4a2c0a;
+}
+@media (max-width: 1110px) {
+  .midi-badge ~ .legend {
+    display: none;
+  }
+}
+
+.providers details summary {
+  font-size: 13px;
+  cursor: pointer;
+  color: var(--muted);
+}
+.providers details[open] summary {
+  margin-bottom: 10px;
+}
+.providers label {
+  min-width: 0;
+}
+.providers select {
+  width: min(350px, 60%);
+}
+.providers .provider-actions span:empty {
+  display: none;
+}
+.providers .save-provider {
+  margin-left: auto;
+}
+@media (max-width: 1000px) {
+  .providers .setting {
+    flex-wrap: wrap;
+  }
+  .providers .setting select {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .provider-tabs button {
+    white-space: normal;
+  }
+  .categories button {
+    white-space: normal;
+  }
+}

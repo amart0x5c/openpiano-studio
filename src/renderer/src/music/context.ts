@@ -1,5 +1,5 @@
-import { attacks, type Score, type Note, type RhythmEvent } from './score'
-import type { Topic, Region } from './signs'
+import { attacks, selectionSpan, type Score, type Note, type RhythmEvent } from './score'
+import { isRest, type Sign, type Topic, type Region } from './signs'
 import { label, languages, type Lang, type Strings } from '../i18n'
 
 export function signature(score: Score, page: number) {
@@ -118,10 +118,11 @@ function rhythm(score: Score, event: RhythmEvent, t: Strings) {
   }
 }
 
-function restContext(score: Score, notes: Note[], t: Strings) {
+function restContext(score: Score, notes: Note[], t: Strings, selected: Set<string>) {
   if (!notes.length) return
   const rests = []
   for (const rest of score.rests) {
+    if (selected.has(rest.id)) continue
     const sameVoice = notes.filter(
       (n) => n.bar === rest.bar && n.staff === rest.staff && n.voice === rest.voice,
     )
@@ -141,11 +142,11 @@ function restContext(score: Score, notes: Note[], t: Strings) {
   return rests.length ? rests : undefined
 }
 
-function holdText(quarters: number, t: Strings) {
+function durationText(amount: number, t: Strings, units = t.ai.units) {
   const locale = t === languages.uk ? 'uk' : 'en'
-  const plural = new Intl.PluralRules(locale).select(quarters)
+  const plural = new Intl.PluralRules(locale).select(amount)
   const index = plural === 'one' ? 0 : plural === 'many' ? 2 : 1
-  return quarters.toLocaleString(locale, { maximumFractionDigits: 4 }) + ' ' + t.ai.units[index]
+  return amount.toLocaleString(locale, { maximumFractionDigits: 4 }) + ' ' + units[index]
 }
 
 // Match attacks across the entire piece before intersecting with the selection.
@@ -242,7 +243,7 @@ export function tieGuide(score: Score, notes: Note[], lang: Lang, t: Strings) {
   return {
     fromBar: tie.fromBar,
     toBar: tie.toBar,
-    action: action + ' ' + a.tieDuration + ' — ' + holdText(tie.fullHoldQuarters, t) + '.',
+    action: action + ' ' + a.tieDuration + ' — ' + durationText(tie.fullHoldQuarters, t) + '.',
   }
 }
 
@@ -257,6 +258,7 @@ export function context(
 ) {
   const format = (n: Note) => label(n, lang) + n.octave
   const sign = topic?.sign
+  const signs = topic?.signs ?? []
   // The learner can ask about a specific bar in whole-piece mode without
   // selecting it first. An explicit selection always has priority.
   const requested = topic ? undefined : mentionedBar(question)
@@ -265,7 +267,43 @@ export function context(
     : requested !== undefined
       ? score.notes.filter((n) => n.bar === requested)
       : []
-  const at = sign?.bar ?? notes[0]?.bar ?? requested
+  const firstBar =
+    sign?.bar ??
+    (notes.length && signs.length
+      ? Math.min(notes[0].bar, signs[0].bar)
+      : (notes[0]?.bar ?? signs[0]?.bar ?? requested))
+  const selectedRests = signs.filter(isRest)
+  const selectedMarks = signs.filter((s) => !isRest(s))
+  const restIds = new Set(selectedRests.map((s) => s.id))
+  const byId = selectedMarks.length ? new Map(score.notes.map((n) => [n.id, n])) : undefined
+  const chosen = new Set(notes.map((n) => n.id))
+  function markDetails(s: Sign) {
+    // Related pitches explain a marking, but do not expand the selection.
+    const linked = s.ids.slice(0, 4).flatMap((id) => {
+      const n = byId?.get(id)
+      return n
+        ? [
+            {
+              pitch: format(n),
+              bar: n.bar,
+              staff: n.staff,
+              offsetQuarters: rounded(n.start - score.bars[n.bar - 1].start),
+              selected: chosen.has(id),
+            },
+          ]
+        : []
+    })
+    return {
+      bar: s.bar,
+      staff: s.staff,
+      kind: s.kind,
+      code: s.code,
+      name: s.title.slice(0, 120),
+      offsetQuarters: s.at !== undefined ? rounded(s.at - score.bars[s.bar - 1].start) : undefined,
+      relatedNotes: linked.length ? linked : undefined,
+      relatedNoteCount: s.ids.length || undefined,
+    }
+  }
   const first = notes[0]
   const sample = notes.slice(0, 24)
   const detail = sample.map((n) => ({
@@ -276,10 +314,42 @@ export function context(
     slur: n.slur?.slice(0, 32),
     marks: n.marks?.length ? n.marks.slice(0, 6).map((mark) => markName(mark, t)) : undefined,
   }))
+  // Chord tones share an onset. The span is elapsed time, not a sum of durations.
+  const rests = selectedRests.flatMap((s) => (s.rest ? [s.rest] : []))
+  const span = rests.length ? selectionSpan(notes, rests) : null
+  const bar = firstBar && score.bars[firstBar - 1]
+  const beatLabels = new Map<number, string>()
+  function beats(n: number) {
+    const length = rounded(n)
+    const cached = beatLabels.get(length)
+    if (cached) return cached
+    const label = length === 0.5 ? t.ai.halfBeat : durationText(length, t, t.ai.beatUnits)
+    beatLabels.set(length, label)
+    return label
+  }
+  const pulse =
+    span &&
+    bar &&
+    bar.meter === bar.length + '/4' &&
+    [2, 3, 4].includes(bar.length) &&
+    span.end <= bar.start + bar.length + 1e-7
+      ? {
+          beatsPerBar: bar.length,
+          beatUnit: t.ai.writtenNames.quarter,
+          selectedDuration: beats(span.end - span.start),
+          selectedSpanBeats: rounded(span.end - span.start),
+          selectedSpanBars: rounded((span.end - span.start) / bar.length),
+          secondsPerBeat: rounded(60 / bpm),
+        }
+      : undefined
+  const pauses = selectedRests.slice(0, 24).map((s) => ({
+    rest: s.title,
+    ...(s.rest ? rhythm(score, s.rest, t) : { bar: s.bar, staff: s.staff }),
+  }))
   const nearby =
-    at && !topic?.region && !notes.length
+    firstBar && !topic?.region && !notes.length && !signs.length && !sign?.rest
       ? score.notes
-          .filter((n) => Math.abs(n.bar - at) <= 1 && !notes.includes(n))
+          .filter((n) => Math.abs(n.bar - firstBar) <= 1 && !notes.includes(n))
           .slice(0, 16)
           .map((n) => [n.bar, n.staff, format(n)])
       : undefined
@@ -305,7 +375,7 @@ export function context(
     source: score.pages.some((p) => p.image) ? 'score with page images' : 'MusicXML',
     imagePage: topic?.region && topic.region.page + 1,
     noteNames: lang === 'uk' ? 'Ukrainian fixed do' : 'English letter names',
-    meter: at ? (score.bars[at - 1]?.meter ?? score.meter) : score.meter,
+    meter: firstBar ? (score.bars[firstBar - 1]?.meter ?? score.meter) : score.meter,
     scoreTempo: score.sourceTempo,
     practiceBpm: bpm,
     bars: score.bars.length,
@@ -318,10 +388,16 @@ export function context(
       name: sign.title.slice(0, 120),
       code: sign.code,
       guide: sign.description.slice(0, 460),
+      rhythm: sign.rest && rhythm(score, sign.rest, t),
     },
     glossary: glossary(question, sign?.code),
-    selectionSize: notes.length,
-    relatedRests: restContext(score, sample, t),
+    selectionSize: notes.length + signs.length,
+    selectedCounts: signs.length
+      ? { notes: notes.length, rests: selectedRests.length, marks: selectedMarks.length }
+      : undefined,
+    pulse,
+    selectedMarks: selectedMarks.length ? selectedMarks.slice(0, 24).map(markDetails) : undefined,
+    relatedRests: restContext(score, sample, t, restIds),
     playing: playingFacts(score, notes, lang, t),
     firstNote: first && {
       clef: first.clef?.slice(0, 45),
@@ -330,13 +406,43 @@ export function context(
         .findLast((d) => d.kind === 'dynamic' && d.at <= first.start)
         ?.value.slice(0, 24),
     },
-    detail,
+    detail: selectedRests.length ? undefined : detail,
     otherNotesByBarStaffPitch: nearby,
     summary,
-    truncated: notes.length > detail.length || (!topic && score.pages.length > 20),
+    truncated:
+      selectedMarks.length > 24 ||
+      selectedRests.length > 24 ||
+      notes.length > detail.length ||
+      (!topic && score.pages.length > 20),
   }
   // Keep valid JSON within the chat budget. Drop examples before selected facts.
-  let result = JSON.stringify(data)
+  function serialize() {
+    if (!selectedRests.length) return JSON.stringify(data)
+    // Merge by written time, not SVG draw order. Keep simultaneous notes together.
+    const times = new Map<number, object[]>()
+    function add(start: number, event: object) {
+      const at = rounded(start)
+      const group = times.get(at) ?? []
+      group.push(
+        'durationBeats' in event && typeof event.durationBeats === 'number'
+          ? { ...event, duration: beats(event.durationBeats) }
+          : event,
+      )
+      times.set(at, group)
+    }
+    detail.forEach((event, i) => add(sample[i].start, event))
+    pauses.forEach((event, i) =>
+      add(
+        selectedRests[i].rest?.start ?? selectedRests[i].at ?? score.bars[event.bar - 1].start,
+        event,
+      ),
+    )
+    const selectedTimeline = [...times]
+      .sort(([a], [b]) => a - b)
+      .map(([, events]) => (events.length === 1 ? events[0] : { simultaneous: events }))
+    return JSON.stringify({ ...data, selectedTimeline })
+  }
+  let result = serialize()
   while (result.length > 7500) {
     data.truncated = true
     if (summary?.length) summary.pop()
@@ -344,11 +450,17 @@ export function context(
     else if (data.relatedRests && data.relatedRests.length > 1) data.relatedRests.pop()
     else if (data.playing && data.playing.simultaneousPressGroups.length > 1)
       data.playing.simultaneousPressGroups.pop()
-    else if (detail.length > 1) detail.pop()
-    else if (data.playing?.ties.length) data.playing.ties.pop()
     else if (data.glossary?.length) data.glossary.pop()
-    else break
-    result = JSON.stringify(data)
+    else if (data.playing?.ties.length) data.playing.ties.pop()
+    else {
+      // Keep a sample of every explicitly selected category, including rests.
+      const largest = [detail, pauses, data.selectedMarks ?? []].sort(
+        (a, b) => b.length - a.length,
+      )[0]
+      if (largest.length <= 1) break
+      largest.pop()
+    }
+    result = serialize()
   }
   return result
 }

@@ -1,3 +1,4 @@
+import { useMidi } from './Midi'
 import { preview } from '../music/sound'
 import type { Note } from '../music/score'
 import { languages, type Lang } from '../i18n'
@@ -15,9 +16,14 @@ export function Keyboard({
   high: number
 }) {
   const [down, setDown] = useState<number>()
-  const start = Math.min(36, Math.floor(low / 12) * 12)
-  const finish = Math.max(96, Math.ceil(high / 12) * 12)
-  const whites = ((finish - start) / 12) * 7 + 1
+  const midi = useMidi()
+  const { held, sustained } = midi.frame
+  const start = midi.active
+    ? Math.min(21, Math.floor(low / 12) * 12)
+    : Math.min(36, Math.floor(low / 12) * 12)
+  const finish = Math.max(midi.active ? 108 : 96, Math.ceil(high / 12) * 12)
+  let whites = 0
+  for (let i = start; i <= finish; i++) if (![1, 3, 6, 8, 10].includes(i % 12)) whites++
   const keys = []
   let white = 0
   const sounding = new Map(active.map((n) => [n.midi, n.staff]))
@@ -36,6 +42,7 @@ export function Keyboard({
           black ? 'black' : 'white',
           hand ? 'active hand' + hand : '',
           down === key ? 'pressed' : '',
+          held.has(key) ? 'midi-held' : sustained.has(key) ? 'midi-sustained' : '',
         ].join(' ')}
         aria-label={'MIDI ' + key}
         style={{
@@ -53,8 +60,8 @@ export function Keyboard({
           if (e.detail === 0) preview([key])
         }}
       >
-        {!!hand || key === down ? <i /> : null}
-        {!black && (note === 0 || hand) && (
+        {!!hand || key === down || held.has(key) || sustained.has(key) ? <i /> : null}
+        {!black && (note === 0 || hand || held.has(key)) && (
           <span>
             {name}
             {note === 0 && <sub>{key / 12 - 1}</sub>}

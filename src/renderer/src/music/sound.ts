@@ -63,6 +63,12 @@ function play(midi: number, at: number, length: number, gain: number, destinatio
   release(at + length)
   return { src, release }
 }
+export function liveNote(midi: number, velocity: number) {
+  const ctx = context()
+  sample(midi)
+  const voice = play(midi, ctx.currentTime, 5, 0.42 * (velocity / 127) ** 1.35, master)
+  return () => voice.release(ctx.currentTime + 0.04)
+}
 export function preview(midis: number[]) {
   const now = context().currentTime
   for (const m of midis) play(m, now, 0.65, 0.32, master)

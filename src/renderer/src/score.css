@@ -266,6 +266,10 @@
 .legend span {
   gap: 8px;
 }
+.selection {
+  min-width: 0;
+  flex-wrap: wrap;
+}
 .selection b {
   font-size: 14px;
   color: var(--purple);
@@ -365,6 +369,14 @@
   margin: -7px -8px 0 0;
 }
 
+.symbol.selected {
+  background: #7764ff35;
+  box-shadow: 0 0 0 2px var(--purple);
+}
+.symbol.selected.sounding {
+  background: #7764ff80;
+  box-shadow: 0 0 0 4px #7764ff42;
+}
 .symbol.related,
 .hit.related {
   box-shadow: 0 0 0 2px #d67a14;
