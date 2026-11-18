@@ -15,12 +15,14 @@ function useInput() {
   const [active, setActive] = useState<Input>()
   const [frame, draw] = useState(silent)
   const [attempt, refresh] = useState(0)
+  const attacks = useRef(new Set<(midi: number) => void>()).current
   const [performance] = useState(
     () =>
-      new MidiPerformance(
-        (key, v) => (localStorage.midiSound === 'true' ? liveNote(key, v) : undefined),
-        draw,
-      ),
+      new MidiPerformance((key, v) => {
+        // Keep every note-on, even if React batches a whole chord into one draw.
+        for (const receive of attacks) receive(key)
+        return localStorage.midiSound === 'true' ? liveNote(key, v) : undefined
+      }, draw),
   )
   useEffect(() => {
     let live = true
@@ -102,6 +104,7 @@ function useInput() {
     }
   }, [selection, attempt, performance])
   return {
+    attacks,
     inputs,
     active,
     state,

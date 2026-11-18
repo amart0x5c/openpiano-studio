@@ -111,6 +111,22 @@ export function previewNotes(
   }
 }
 
+export function tickSound(
+  accent: boolean,
+  at = context().currentTime,
+  destination: AudioNode = master,
+) {
+  const osc = audio.createOscillator(),
+    g = audio.createGain()
+  osc.frequency.value = accent ? 1400 : 980
+  g.gain.setValueAtTime(0.13, at)
+  g.gain.exponentialRampToValueAtTime(0.0001, at + 0.045)
+  osc.connect(g).connect(destination)
+  osc.start(at)
+  osc.stop(at + 0.05)
+  return osc
+}
+
 type Options = {
   score: Score
   notes: Note[]
@@ -207,14 +223,11 @@ export function perform(options: Options, frame: (beat: number) => void, end: ()
     }
     while (click && beat < horizon && beat < part.end) {
       const at = origin + clock.elapsed(beat) * sec
-      const osc = ctx.createOscillator(),
-        g = ctx.createGain()
-      osc.frequency.value = score.bars.some((b) => Math.abs(b.start - beat) < 0.001) ? 1400 : 980
-      g.gain.setValueAtTime(0.13, at)
-      g.gain.exponentialRampToValueAtTime(0.0001, at + 0.045)
-      osc.connect(g).connect(bus)
-      osc.start(at)
-      osc.stop(at + 0.05)
+      const osc = tickSound(
+        score.bars.some((b) => Math.abs(b.start - beat) < 0.001),
+        at,
+        bus,
+      )
       scheduled.set(osc, { at })
       osc.onended = () => {
         scheduled.delete(osc)

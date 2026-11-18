@@ -61,7 +61,7 @@ const destinations = [
 ] as const
 type Section = (typeof destinations)[number][0]
 export type Mode = 'study' | 'train' | 'perform'
-const unavailable = new Set<Section | Mode>(['train', 'perform', 'exercises'])
+const unavailable = new Set<Section | Mode>(['perform', 'exercises'])
 
 function App({
   initial,
@@ -165,7 +165,6 @@ function App({
     setError('')
   }
   function open(next: Piece, id: string, exercise?: Exercise) {
-    if (exercise && unavailable.has('train')) return
     setPiece(next)
     setDisplayTitle(next.title)
     setCurrent((i) => i + 1)
@@ -356,8 +355,8 @@ function App({
                   key={current}
                   restored={current === 0 ? restored : undefined}
                   title={displayTitle}
-                  {...{ piece, pieceId, t, prefs, configure, focus, mode, exercise, saveExercise }}
-                  onPractice={unavailable.has('train') ? undefined : () => setMode('train')}
+                  {...{ piece, pieceId, t, prefs, configure, focus, mode, exercise }}
+                  onPractice={() => setMode('train')}
                   demo={piece === demoPiece}
                   lang={noteLang}
                   onFocus={() => setFocus(!focus)}
@@ -444,7 +443,7 @@ function App({
                   remove={(item) => saveExercise(item, true)}
                   resume={() => {
                     go('session')
-                    if (section === 'exercises' && !unavailable.has('train')) setMode('train')
+                    if (section === 'exercises') setMode('train')
                   }}
                 />
               )}

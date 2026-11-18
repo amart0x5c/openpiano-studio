@@ -1,4 +1,9 @@
-import { MidiBadge } from './Midi'
+import { usePractice } from './usePractice'
+import { defaults, PracticeBar, PracticeStatus } from './Practice'
+import { useInstrument } from './useInstrument'
+import { keyLayout } from '../music/keyboard'
+import { FallingNotes } from './FallingNotes'
+import { MidiBadge, useMidi } from './Midi'
 import { useSession, type LastSession } from './session'
 import { useReview } from './useReview'
 import { MessageCircle } from 'lucide-react'
@@ -10,7 +15,7 @@ import {
   StepBack,
   StepForward,
   BookmarkPlus,
-  Check,
+  ListMusic,
   Repeat,
   Minus,
   Plus,
@@ -57,7 +62,6 @@ type Props = {
   mode: Mode
   onPractice?: () => void
   exercise?: Exercise
-  saveExercise: (item: Exercise) => Promise<boolean>
   onError: () => void
   piece: Piece
   demo: boolean
@@ -83,7 +87,6 @@ export function Player({
   mode,
   onPractice,
   exercise,
-  saveExercise,
   onError,
 }: Props) {
   const [chat, onChat] = useState(false)
@@ -102,7 +105,8 @@ export function Player({
   const [first, setFirst] = useState(exercise?.first ?? 1)
   const [last, setLast] = useState(exercise?.last ?? score.bars.length)
   const [staff, setStaff] = useState<StaffChoice>(exercise?.staff ?? 0)
-  const [saved, setSaved] = useState(false)
+  const [settings, setSettings] = useState(defaults)
+  const [rollZoom, setRollZoom] = useState(restored?.rollZoom ?? 100)
   const [beat, setBeat] = useState(() => {
     if (!exercise) return restored && restored.beat < score.duration ? restored.beat : 0
     const begin = score.bars[first - 1]?.start ?? 0
@@ -122,8 +126,13 @@ export function Player({
   const tempo = useRef(playbackBpm)
   tempo.current = playbackBpm
   const hasImages = piece.pages.every((p) => p.image)
-  const [zoom, setZoom] = useState(restored?.zoom ?? 100)
-  const [view, setView] = useState<View>(hasImages && restored ? restored.view : 'score')
+  const [pageZoom, setPageZoom] = useState(restored?.zoom ?? 100)
+  const [view, setView] = useState<View>(
+    restored && (hasImages || restored.view === 'falling') ? restored.view : 'score',
+  )
+  const roll = view === 'falling'
+  const zoom = roll ? rollZoom : pageZoom
+  const setZoom = roll ? setRollZoom : setPageZoom
   const [{ notes: selected, signs }, setSelection] = useState<{ notes: Note[]; signs: Sign[] }>({
     notes: idle,
     signs: noSigns,
@@ -139,13 +148,13 @@ export function Player({
   const rests = useMemo(() => restSigns.map((s) => s.rest!), [restSigns])
   const [only, setOnly] = useState(false)
   const [studyLoop, setStudyLoop] = useState(false)
-  const [trainLoop, setTrainLoop] = useState(true)
+  const [trainLoop, setTrainLoop] = useState(false)
   const loop = training ? trainLoop : !performing && studyLoop
   const [showVolume, setShowVolume] = useState(false)
   const [positioned, setPositioned] = useState(!!exercise)
   const anchor = useRef(0)
   const pos = useRef(beat)
-  const viewport = useSession(prefs.reopenLast, pieceId, view, zoom, pos, restored)
+  const viewport = useSession(prefs.reopenLast, pieceId, view, pageZoom, rollZoom, pos, restored)
   const finished = useRef(false)
   const [min, max] = useMemo(
     () => score.notes.reduce(([a, b], n) => [Math.min(a, n.midi), Math.max(b, n.midi)], [60, 60]),
@@ -160,23 +169,34 @@ export function Player({
   const range = performing
     ? null
     : training
-      ? passage
+      ? selected.length
+        ? span
+        : passage
       : selected.length > 1 || signs.length > 0 || only || loop
         ? span
         : null
   const notes = useMemo(() => {
-    if (training && staff) return score.notes.filter((n) => n.staff === staff)
+    if (training) {
+      const source = selected.length ? selected : score.notes
+      return staff ? source.filter((n) => n.staff === staff) : source
+    }
     if (mode === 'study' && only && (selected.length || rests.length)) return selected
     return score.notes
   }, [mode, training, staff, only, selected, rests, score])
+  const both = useMemo(() => score.notes.some((n) => n.staff === 2), [score])
+  const backing = useMemo(
+    () =>
+      training && settings.backing && staff ? score.notes.filter((n) => n.staff !== staff) : idle,
+    [training, settings.backing, staff, score],
+  )
   const now = score.bars.find((b) => b.start + b.length > beat + 1e-7) ?? score.bars.at(-1)!
   const cursor = useMemo(() => makeCursor(notes, rests), [notes, rests])
   const playable = useMemo(
     () =>
       !range ||
-      rests.length > 0 ||
+      (!training && rests.length > 0) ||
       notes.some((n) => n.start < range.end && n.start + n.length > range.start),
-    [range, notes, rests],
+    [range, notes, rests, training],
   )
   const [audition, setAudition] = useState(idle)
   const stopPreview = useRef<() => void>(undefined)
@@ -189,6 +209,40 @@ export function Player({
     if (paused) cancelPreview()
     return () => stopPreview.current?.()
   }, [paused])
+  const practice = usePractice({
+    score,
+    notes,
+    range: training ? range : null,
+    backing,
+    running: training && playing && !paused,
+    timed: settings.timed,
+    click,
+    loop,
+    accelerate: settings.accelerate,
+    countIn: settings.countIn,
+    bpm: playbackBpm,
+    beat,
+    seek,
+    faster: () => setBpm((v) => Math.min(240, v + 5)),
+    end: () => {
+      setPlaying(false)
+      seek(
+        Math.max(range?.start ?? 0, cursor.pause((range?.end ?? score.duration) - 1e-6)?.at ?? 0),
+      )
+      finished.current = true
+    },
+  })
+  const instrument = useInstrument(!paused, training && prefs.computerKeys, practice.press)
+  const midi = useMidi()
+  const layout = useMemo(
+    () =>
+      keyLayout(
+        Math.min(min, instrument.base ?? min),
+        Math.max(max, (instrument.base ?? 0) + 12),
+        !!midi.active,
+      ),
+    [min, max, instrument.base, midi.active],
+  )
   const active = audition.length ? audition : playing || positioned ? cursor.sounding(beat) : idle
   const currentRests =
     (playing || positioned) && restSigns.length
@@ -207,10 +261,12 @@ export function Player({
   function freeze() {
     setPlaying(false)
     setPositioned(true)
+    if (training) return
     const point = cursor.pause(pos.current)
     if (point) seek(Math.max(range?.start ?? 0, point.at))
   }
   function move(at: number) {
+    practice.reset()
     cancelPreview()
     setPlaying(false)
     setPositioned(true)
@@ -226,24 +282,33 @@ export function Player({
   }
   function restart() {
     const begin = range?.start ?? 0
+    if (training) {
+      move(begin)
+      return
+    }
     const note = cursor.starts.find((e) => e.at >= begin && e.at < (range?.end ?? score.duration))
     move(cursor.sounding(begin).length ? begin : (note?.at ?? begin))
   }
-  function practiceBars(from: number, to: number, hand = staff) {
+  function practiceBars(from: number, to: number, hand?: StaffChoice) {
+    cancelPreview()
     setPlaying(false)
-    clearSelection()
+    practice.reset()
+    if (hand === undefined) clearSelection()
+    const begin =
+      hand !== undefined && selected.length && span ? span.start : score.bars[from - 1].start
+    hand ??= staff
     setStaff(hand)
     setFirst(from)
     setLast(to)
-    const begin = score.bars[from - 1].start
-    const n = score.notes.find(
-      (n) => n.start + n.length > begin && n.bar <= to && (!hand || n.staff === hand),
-    )
-    seek(Math.max(begin, n?.start ?? begin))
+    seek(begin)
     setPositioned(true)
   }
   function pick(items: Note[], extend = false, pickedSigns: Sign[] = noSigns) {
     cancelPreview()
+    if (training) {
+      setPlaying(false)
+      practice.reset()
+    }
     if (!items.length && !pickedSigns.length) {
       if (playing) freeze()
       clearSelection()
@@ -257,12 +322,10 @@ export function Player({
         (n) => n.start >= Math.min(anchor.current, a) && n.start <= Math.max(anchor.current, a),
       )
     } else if (items.length) anchor.current = items[0].start
-    if (
-      training &&
-      chosen.length &&
-      (chosen.length > 1 || chosen[0].bar < first || chosen[0].bar > last)
-    ) {
-      practiceBars(chosen[0].bar, chosen.at(-1)!.bar)
+    if (training && chosen.length) {
+      setFirst(chosen[0].bar)
+      setLast(chosen.at(-1)!.bar)
+      if (staff && !chosen.some((n) => n.staff === staff)) setStaff(0)
     }
     setPositioned(false)
     setSelection({ notes: chosen, signs: pickedSigns })
@@ -302,13 +365,19 @@ export function Player({
   const lastMode = useRef(mode)
   useEffect(() => {
     if (lastMode.current === mode) return
-    if (playing) freeze()
+    cancelPreview()
+    setPlaying(false)
+    practice.reset()
     lastMode.current = mode
     if (training && selected.length) {
-      practiceBars(selected[0].bar, selected.at(-1)!.bar, 0)
-      setTrainLoop(true)
-    } else if (training && passage && (beat < passage.start || beat >= passage.end)) {
-      practiceBars(1, score.bars.length)
+      setFirst(selected[0].bar)
+      setLast(selected.at(-1)!.bar)
+      setStaff(0)
+      seek(span!.start)
+      setPositioned(true)
+    } else if (training) {
+      practiceBars(1, score.bars.length, 0)
+      if (beat > 0 && beat < score.duration) seek(beat)
     }
     if (performing) {
       clearSelection()
@@ -318,9 +387,9 @@ export function Player({
   useEffect(() => {
     if (paused && playing) freeze()
   }, [paused])
-  useEffect(() => setSaved(false), [first, last, staff, bpm])
+
   useEffect(() => {
-    if (!playing || paused) return
+    if (!playing || paused || training) return
     if (range && (pos.current >= range.end || pos.current < range.start)) seek(range.start)
     return perform(
       { score, notes, start: pos.current, tempo: () => tempo.current, click, range, loop },
@@ -334,11 +403,11 @@ export function Player({
         finished.current = true
       },
     )
-  }, [playing, paused, score, notes, loop, click, range, cursor])
+  }, [playing, paused, score, notes, loop, click, range, cursor, training])
   const lastBar = useRef(now.number)
   lastBar.current = now.number
   useEffect(() => {
-    if (!playing || paused) return
+    if (!playing || paused || training) return
     let previous = performance.now()
     function checkpoint() {
       const timestamp = performance.now(),
@@ -353,7 +422,7 @@ export function Player({
       window.removeEventListener('pagehide', checkpoint)
       checkpoint()
     }
-  }, [playing, paused, pieceId])
+  }, [playing, paused, pieceId, training])
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (
@@ -375,6 +444,7 @@ export function Player({
         if (event) move(event.at)
       }
       if (e.key === 'Escape') {
+        if (document.querySelector('.training-menu')) return
         if (showVolume) setShowVolume(false)
         else if (hasSelection) pick([])
         else if (focus) onFocus()
@@ -390,6 +460,32 @@ export function Player({
       : single
         ? [single]
         : selected.filter((n) => n.start === span?.start)
+  const feedback = practice.feedback
+  const waiting =
+    training &&
+    !settings.timed &&
+    !feedback.done &&
+    practice.upcoming &&
+    beat >= practice.upcoming.notes[0].start - 1e-6
+  const highlight = waiting ? practice.upcoming!.notes : active
+  const suggested = training
+    ? settings.hints && !feedback.done
+      ? settings.timed && playing
+        ? active
+        : (practice.upcoming?.notes ?? idle)
+      : idle
+    : visibleNotes
+  const piano = keys && (
+    <Keyboard
+      active={suggested}
+      lang={lang}
+      instrument={instrument}
+      layout={layout}
+      matched={training ? feedback.matched : undefined}
+      wrong={training ? feedback.wrong : undefined}
+      letters={prefs.keyLetters}
+    />
+  )
   return (
     <main className={'workspace ' + (focus ? 'focus' : '')}>
       <div className="tools">
@@ -399,22 +495,29 @@ export function Player({
             {score.bars.length} {t.bars} <i /> {score.meter}
           </span>
         </div>
-        {hasImages && (
-          <div className="segmented">
-            {(
-              [
-                ['score', Music2],
-                ['source', Image],
-                ['both', Columns2],
-              ] as const
-            ).map(([id, Icon]) => (
-              <button key={id} title={t[id]} aria-pressed={view === id} onClick={() => setView(id)}>
+        <div className="segmented">
+          {(
+            [
+              ['score', Music2],
+              ['source', Image],
+              ['both', Columns2],
+              ['falling', ListMusic],
+            ] as const
+          )
+            .filter(([id]) => hasImages || id === 'score' || id === 'falling')
+            .map(([id, Icon]) => (
+              <button
+                key={id}
+                data-view={id}
+                title={t[id]}
+                aria-pressed={view === id}
+                onClick={() => setView(id)}
+              >
                 <Icon />
                 {t[id]}
               </button>
             ))}
-          </div>
-        )}
+        </div>
         <div className="controls">
           <button
             className="assistant-toggle"
@@ -455,63 +558,54 @@ export function Player({
         </div>
       </div>
       {training && !focus && (
-        <div className="training">
-          <label>
-            {t.firstBar}
-            <select
-              id="bar-from"
-              value={first}
-              onChange={(e) => practiceBars(+e.target.value, Math.max(last, +e.target.value))}
-            >
-              {score.bars.map((b) => (
-                <option key={b.number}>{b.number}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            {t.lastBar}
-            <select
-              id="bar-to"
-              value={last}
-              onChange={(e) => practiceBars(Math.min(first, +e.target.value), +e.target.value)}
-            >
-              {score.bars.map((b) => (
-                <option key={b.number}>{b.number}</option>
-              ))}
-            </select>
-          </label>
-          <select
-            id="staff-choice"
-            aria-label={t.train}
-            value={staff}
-            onChange={(e) => practiceBars(first, last, Number(e.target.value) as StaffChoice)}
-          >
-            {t.hands.map((name, i) => (
-              <option key={i} value={i}>
-                {name}
-              </option>
-            ))}
-          </select>
-          <button className="reset-bars" onClick={() => practiceBars(1, score.bars.length)}>
-            {t.resetRange}
-          </button>
-          <button
-            className="save-passage"
-            disabled={!playable || saved}
-            onClick={async () => {
-              if (await saveExercise({ pieceId, first, last, tempo: bpm, staff })) setSaved(true)
-            }}
-          >
-            {saved ? <Check /> : <BookmarkPlus />}
-            {saved ? t.saved : t.savePractice}
-          </button>
-        </div>
+        <PracticeBar
+          t={t}
+          bars={score.bars.length}
+          first={first}
+          last={last}
+          staff={staff}
+          range={practiceBars}
+          settings={settings}
+          loop={loop}
+          both={both}
+          selected={!!selected.length}
+          change={(changes) => {
+            if (
+              changes.timed !== undefined ||
+              changes.backing !== undefined ||
+              changes.countIn !== undefined
+            )
+              restart()
+            setSettings({ ...settings, ...changes })
+          }}
+        />
       )}
       <ScoreView
+        roll={
+          roll && (
+            <FallingNotes
+              score={score}
+              layout={layout}
+              beat={beat}
+              t={t}
+              zoom={zoom}
+              setZoom={setRollZoom}
+              selected={selected}
+              range={range}
+              staff={training ? staff : 0}
+              keys={piano}
+              active={highlight}
+              names={show ? lang : null}
+              pick={pick}
+              move={move}
+            />
+          )
+        }
+        active={highlight}
         bpm={playbackBpm}
         viewport={viewport}
         setZoom={setZoom}
-        {...{ score, zoom, view, lang, playing, active, selected, signs, currentRests, t, demo }}
+        {...{ score, zoom, view, lang, playing, selected, signs, currentRests, t, demo }}
         chat={chat}
         onChat={onChat}
         review={review}
@@ -522,6 +616,15 @@ export function Player({
       <div className="context">
         {!playable ? (
           <span className="unavailable">{t.noStaff}</span>
+        ) : training ? (
+          <PracticeStatus
+            practice={practice}
+            t={t}
+            lang={lang}
+            instrument={instrument}
+            settings={settings}
+            playing={playing}
+          />
         ) : hasSelection ? (
           <div className="selection">
             <b>{single ? label(single, lang) + single.octave : summary.label}</b>
@@ -563,20 +666,31 @@ export function Player({
         ) : (
           <span className="hint">
             <MousePointer2 />
-            {performing ? t.performanceHint : view === 'source' ? t.sourceHint : t.instruction}
+            {roll
+              ? t.coach.rollHelp
+              : performing
+                ? t.performanceHint
+                : view === 'source'
+                  ? t.sourceHint
+                  : t.instruction}
           </span>
         )}
-        <MidiBadge t={t} />
-        <div className="legend">
-          <span>
-            <b />
-            {t.upper}
-          </span>
-          <span>
-            <b />
-            {t.lower}
-          </span>
-        </div>
+        {!training && (
+          <>
+            {' '}
+            <MidiBadge t={t} />
+            <div className="legend">
+              <span>
+                <b />
+                {t.upper}
+              </span>
+              <span>
+                <b />
+                {t.lower}
+              </span>
+            </div>
+          </>
+        )}
       </div>
       <div className="deck">
         <div className="transport">
@@ -592,7 +706,7 @@ export function Player({
             <StepBack fill="currentColor" />
           </button>
           <button
-            title={playing ? t.pause : t.play}
+            title={playing ? t.pause : training ? t.coach.begin : t.play}
             className="play"
             disabled={!playable}
             onClick={start}
@@ -717,7 +831,7 @@ export function Player({
             <Piano />
           </button>
         </div>
-        {keys && <Keyboard active={visibleNotes} lang={lang} low={min} high={max} />}
+        {!roll && piano}
       </div>
     </main>
   )

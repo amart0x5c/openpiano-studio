@@ -173,7 +173,25 @@ try {
   await find('.midi-held').waitFor()
   await send([144, 63, 0])
   await w.waitForFunction(() => !document.querySelector('.midi-held'))
-  console.log('MIDI selection, chords, pedal, disconnect and reconnect passed')
+  await click('[data-mode=train]')
+  await click('.restart')
+  await click('.play')
+  // Both attacks arrive in a single render. Releasing pitches under the pedal
+  // must not count as another attack or prevent an on-screen correction.
+  await send([0x90, 48, 80], [0x90, 60, 90], [0xb0, 64, 127], [0x80, 48, 0], [0x80, 60, 0])
+  const correct = () => find('[data-stat=correct]').innerText()
+  assert.equal(await correct(), '2')
+  await send([0xb0, 64, 0], [0x90, 61, 100], [0x80, 61, 0])
+  assert.equal(await find('[data-stat=wrong]').innerText(), '1')
+  await w.evaluate(() => {
+    window.midiTest.inputs.get('two').state = 'disconnected'
+    window.midiTest.onstatechange()
+  })
+  await click('.key[data-midi="62"]')
+  assert.equal(await correct(), '3')
+  await click('[data-mode=study]')
+  await click('.restart')
+  console.log('MIDI practice, chords, pedal, disconnect, on-screen fallback and reconnect passed')
   const xml = readFileSync('docs/research/reference.musicxml', 'utf8')
   const image =
     'data:image/png;base64,' + readFileSync('docs/research/piano.png').toString('base64')

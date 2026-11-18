@@ -1,0 +1,262 @@
+.tools .segmented {
+  position: static;
+  transform: none;
+  flex: none;
+}
+.tools .piece-title {
+  min-width: 0;
+  flex: 1;
+  max-width: 28%;
+}
+.tools .controls {
+  flex: none;
+}
+@media (max-width: 1490px) {
+  .tools .controls .name-toggle span {
+    display: none;
+  }
+  .tools .segmented button {
+    padding: 0 9px;
+  }
+}
+@media (max-width: 1340px) {
+  .tools .controls .assistant-toggle span {
+    display: none;
+  }
+  .tools .segmented button {
+    padding: 0 7px;
+  }
+}
+@media (max-width: 1160px) {
+  .tools .segmented button svg {
+    display: none;
+  }
+}
+@media (max-width: 1040px) {
+  .tools .segmented button {
+    font-size: 12px;
+    padding: 0 6px;
+  }
+  .tools .controls i {
+    display: none;
+  }
+  .tools .piece-title span {
+    white-space: nowrap;
+    overflow: hidden;
+  }
+}
+.piano-roll {
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: #25283e;
+  box-shadow: 0 3px 10px #1b174522;
+}
+.waterfall {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin: 0 5px;
+  overflow: hidden;
+}
+.waterfall .marquee {
+  border-color: #ffe198;
+  background: #ffdf8d38;
+}
+.waterfall canvas {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+  cursor: crosshair;
+}
+.piano-roll .key-bed {
+  border-radius: 0;
+  margin: 0;
+  padding-top: 0;
+}
+.piano-roll .keys {
+  height: clamp(75px, 13vh, 155px);
+}
+.training .bar-range,
+.practice-status,
+.practice-tally,
+.practice-tally > span,
+.octaves {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.training .bar-range {
+  gap: 7px;
+}
+.training .bar-range select {
+  min-width: 58px;
+}
+.training .reset-bars {
+  display: inline-flex;
+}
+.training .training-options {
+  margin-left: auto;
+  position: relative;
+}
+.training-options > button {
+  background: #ffffffbf;
+}
+.training-menu {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 10;
+  background: white;
+  border-radius: 14px;
+  box-shadow: 0 8px 26px #17114322;
+  border: 1px solid var(--line);
+  width: 330px;
+  padding: 14px 17px;
+  display: grid;
+  gap: 12px;
+  color: var(--ink);
+}
+.training-menu label {
+  cursor: pointer;
+  gap: 10px;
+}
+.training-menu label:has(:disabled) {
+  opacity: 0.5;
+  cursor: default;
+}
+.training-menu input {
+  accent-color: var(--purple);
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin: 0;
+}
+.training-menu small,
+.keyboard-help {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--muted);
+  font-weight: 550;
+}
+.keyboard-help {
+  margin-top: -10px;
+}
+.practice-status {
+  flex: 1;
+  min-width: 0;
+  justify-content: space-between;
+  font-weight: 650;
+}
+.practice-status > strong {
+  color: var(--purple);
+  font-weight: 740;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.practice-status .practice-error {
+  color: #c02b44;
+}
+.practice-status[data-done='true'] > strong {
+  color: var(--teal);
+}
+.practice-tally,
+.octaves {
+  flex: none;
+  gap: 14px;
+}
+.practice-tally > span {
+  gap: 5px;
+}
+.practice-tally > span:has([data-stat='correct']) {
+  color: var(--teal);
+}
+.practice-tally > span:has([data-stat='wrong']) {
+  color: #ac4252;
+}
+.practice-tally b {
+  font-variant-numeric: tabular-nums;
+}
+.octaves {
+  gap: 5px;
+}
+.octaves b {
+  min-width: 30px;
+  text-align: center;
+}
+.octaves button {
+  font-size: 11px;
+  min-width: 30px;
+  min-height: 23px;
+  background: white;
+  border: 1px solid var(--line);
+  padding: 0 6px;
+  border-radius: 6px;
+}
+.key kbd {
+  position: absolute;
+  bottom: 24%;
+  left: 50%;
+  transform: translateX(-50%);
+  font:
+    750 clamp(9px, 0.88vw, 14px) 'Manrope Variable',
+    sans-serif;
+  color: #4b5070;
+  pointer-events: none;
+}
+.key.black kbd {
+  bottom: 16%;
+  color: white;
+}
+.key.active kbd,
+.key.pressed kbd,
+.key.matched kbd,
+.key.wrong kbd {
+  color: white;
+}
+.key.matched,
+.key.matched:hover,
+.key.matched.midi-held:not(.active) {
+  background: linear-gradient(#5ce4b3, #089673);
+  border-color: #04624c;
+}
+.key.wrong,
+.key.wrong:hover,
+.key.wrong.midi-held:not(.active) {
+  background: linear-gradient(#ff8b89, #cf3654);
+  border-color: #921f3d;
+}
+.key.matched span,
+.key.wrong span {
+  color: white;
+}
+@media (max-width: 1110px) {
+  .practice-tally > span > span {
+    display: none;
+  }
+  .training .bar-range {
+    gap: 4px;
+  }
+  .training .bar-range select {
+    min-width: 52px;
+  }
+}
+@media (max-width: 980px) {
+  .training .bar-range > span:first-child {
+    display: none;
+  }
+  .practice-status > strong {
+    font-size: 12px;
+  }
+  .training-options > button {
+    gap: 4px;
+  }
+}

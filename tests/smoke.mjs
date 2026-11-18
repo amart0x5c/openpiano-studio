@@ -108,7 +108,7 @@ try {
   await click('.segmented button:nth-child(2)')
   await find('.paper img').waitFor()
   await checkPaper(find('.paper-scroll'))
-  await click('.segmented button:last-child')
+  await click('.segmented button[data-view=both]')
   await find('.paper-scroll').last().locator('.hit').first().waitFor()
   await checkPaper(find('.paper-scroll').first())
   await checkPaper(find('.paper-scroll').last())
@@ -126,12 +126,14 @@ try {
     assert.ok(await button.getAttribute('title'), selector)
     await button.evaluate((el) => el.click())
   }
-  await checkDisabled('[data-mode=train]')
+  assert.ok(await find('[data-mode=train]').isEnabled())
   await checkDisabled('[data-mode=perform]')
   await checkDisabled('[data-nav=exercises]')
   assert.equal(await find('[data-nav=session]').getAttribute('aria-pressed'), 'true')
   assert.equal(await find('[data-mode=study]').getAttribute('aria-pressed'), 'true')
   await find('[data-mode=study]').focus()
+  await w.keyboard.press('Tab')
+  assert.ok(await find('[data-mode=train]').evaluate((el) => el === document.activeElement))
   await w.keyboard.press('Tab')
   assert.ok(await find('header .primary').evaluate((el) => el === document.activeElement))
   const at = async () => Number(await find('.track input').inputValue())
@@ -172,13 +174,13 @@ try {
   assert.equal(await at(), 16)
   assert.equal((await activeKeys()).length, 4)
   await capture('paused-chord')
-  await click('.segmented button:last-child')
+  await click('.segmented button[data-view=both]')
   await w.waitForFunction(() => document.querySelectorAll('.hit.sounding').length === 8)
   await click('.segmented button:first-child')
   await find('.track input').press('End')
   assert.ok((await at()) < 48 && (await at()) >= 44)
   assert.ok((await activeKeys()).length)
-  await click('.segmented button:last-child')
+  await click('.segmented button[data-view=both]')
   await w.waitForFunction(() =>
     [...document.querySelectorAll('.paper-scroll')].every((panel) => {
       const hit = panel.querySelector('.hit.sounding')?.getBoundingClientRect()
@@ -206,7 +208,7 @@ try {
   await click('.hit')
   assert.equal(await find('.hit.selected').count(), 1)
   await find('.key.active').first().waitFor()
-  await click('.segmented button:last-child')
+  await click('.segmented button[data-view=both]')
   await w.waitForFunction(() => document.querySelectorAll('.hit').length === 192)
   await click('.hear-together')
   await w.waitForFunction(() => document.querySelectorAll('.key.active').length === 2)
@@ -248,7 +250,7 @@ try {
   assert.ok(await find('.key.active').count())
   const pausedAt = await at()
   const selectedCount = await find('.hit.selected').count()
-  await checkDisabled('.practice-selection')
+  assert.ok(await find('.practice-selection').isEnabled())
   assert.equal(await find('.training').count(), 0)
   assert.equal(await find('[data-mode=study]').getAttribute('aria-pressed'), 'true')
   assert.equal(await find('.loop').getAttribute('aria-pressed'), 'true')
@@ -268,12 +270,7 @@ try {
   await capture('settings')
   await find('section .setting select').first().selectOption('en')
   await nav('session')
-  for (const selector of [
-    '[data-mode=train]',
-    '[data-mode=perform]',
-    '[data-nav=exercises]',
-    '.practice-selection',
-  ]) {
+  for (const selector of ['[data-mode=perform]', '[data-nav=exercises]']) {
     await checkDisabled(selector)
     assert.match(await find(selector).getAttribute('title'), /Unavailable in this version/)
   }
@@ -368,7 +365,7 @@ try {
     )
     assert.equal(await find('.warn').count(), 0)
     await w.waitForFunction(() => document.querySelectorAll('.hit').length > 100)
-    await click('.segmented button:last-child')
+    await click('.segmented button[data-view=both]')
     await w.waitForFunction(
       () => document.querySelectorAll('.paper-scroll:first-child .hit').length > 100,
     )

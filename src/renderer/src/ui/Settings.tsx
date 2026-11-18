@@ -29,6 +29,8 @@ export type Preferences = {
   metronome: boolean
   volume: number
   reopenLast: boolean
+  computerKeys: boolean
+  keyLetters: boolean
   compact: boolean
 }
 export function loadPreferences(): Preferences {
@@ -41,6 +43,8 @@ export function loadPreferences(): Preferences {
     metronome: localStorage.metronome === 'true',
     volume: Number.isFinite(vol) && vol >= 0 && vol <= 1 ? vol : 0.7,
     reopenLast: localStorage.reopenLast !== 'false',
+    computerKeys: localStorage.computerKeys !== 'false',
+    keyLetters: localStorage.keyLetters !== 'false',
     compact: localStorage.compact === 'true',
   }
 }
@@ -105,12 +109,16 @@ export function Settings({
       </div>
     )
   }
-  function toggle(key: 'keys' | 'labels' | 'metronome' | 'reopenLast', name: string) {
+  function toggle(
+    key: 'computerKeys' | 'keyLetters' | 'keys' | 'labels' | 'metronome' | 'reopenLast',
+    name: string,
+  ) {
     return (
       <label className="setting">
         {name}
         <input
           type="checkbox"
+          data-pref={key}
           role="switch"
           checked={prefs[key]}
           onChange={(e) => configure({ [key]: e.target.checked })}
@@ -161,6 +169,14 @@ export function Settings({
               {toggle('reopenLast', t.reopenLast)}
               {toggle('labels', t.appearance)}
               {toggle('keys', t.displayKeys)}
+              <hr />
+              {toggle('computerKeys', t.coach.computer)}
+              {prefs.computerKeys && (
+                <>
+                  <p className="keyboard-help">{t.coach.keyboardHelp}</p>
+                  {toggle('keyLetters', t.coach.letters)}
+                </>
+              )}
             </>
           )}
           {section === 'assistant' && (

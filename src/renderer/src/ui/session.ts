@@ -6,6 +6,7 @@ export type Viewport = { score?: Offset; source?: Offset }
 export type LastSession = {
   id: string
   zoom: number
+  rollZoom?: number
   view: View
   beat: number
   viewport: Viewport
@@ -20,11 +21,16 @@ export function lastSession(): LastSession | undefined {
       !data.viewport ||
       typeof data.viewport !== 'object' ||
       typeof data.id !== 'string' ||
-      !['score', 'both', 'source'].includes(data.view) ||
+      !['score', 'both', 'source', 'falling'].includes(data.view) ||
       !Number.isInteger(data.zoom) ||
       data.zoom < 60 ||
       data.zoom > 220 ||
       data.zoom % 10 ||
+      (data.rollZoom !== undefined &&
+        (!Number.isInteger(data.rollZoom) ||
+          data.rollZoom < 60 ||
+          data.rollZoom > 220 ||
+          data.rollZoom % 10)) ||
       !Number.isFinite(data.beat) ||
       data.beat < 0
     )
@@ -45,6 +51,7 @@ export function useSession(
   id: string,
   view: View,
   zoom: number,
+  rollZoom: number,
   beat: RefObject<number>,
   initial?: LastSession,
 ) {
@@ -56,7 +63,7 @@ export function useSession(
     }
     let previous = ''
     function save() {
-      const snapshot = JSON.stringify({ id, view, zoom, beat: beat.current, viewport })
+      const snapshot = JSON.stringify({ id, view, zoom, rollZoom, beat: beat.current, viewport })
       if (snapshot !== previous) localStorage.setItem('lastSession', snapshot)
       previous = snapshot
     }
@@ -67,6 +74,6 @@ export function useSession(
       window.clearInterval(timer)
       window.removeEventListener('pagehide', save)
     }
-  }, [enabled, id, view, zoom, beat, viewport])
+  }, [enabled, id, view, zoom, rollZoom, beat, viewport])
   return viewport
 }

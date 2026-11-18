@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useMemo, useLayoutEffect, memo } from 'react'
-import type { Dispatch, SetStateAction, PointerEvent } from 'react'
+import type { ReactNode, Dispatch, SetStateAction, PointerEvent } from 'react'
 import type { Viewport } from './session'
 import { describeMarks, readSigns, type Region, type Sign } from '../music/signs'
 import { Assistant } from './Assistant'
@@ -9,8 +9,9 @@ import DOMPurify from 'dompurify'
 import type { Note, Score } from '../music/score'
 import { label, type Lang, type Strings } from '../i18n'
 
-export type View = 'score' | 'source' | 'both'
+export type View = 'score' | 'source' | 'both' | 'falling'
 type Props = {
+  roll?: ReactNode
   bpm: number
   chat: boolean
   onChat: (open: boolean) => void
@@ -501,7 +502,11 @@ function Panel({
     marquee.current!.hidden = true
   }
   function finish(e: PointerEvent<HTMLDivElement>) {
-    if (pan.current) return cancel()
+    if (pan.current) {
+      // The last move can be coalesced into pointerup during a quick drag.
+      move(e)
+      return cancel()
+    }
     const d = drag.current
     if (!d) return
     cancel()
@@ -722,7 +727,8 @@ export function ScoreView(p: Props & { lang: Lang }) {
           </button>
         </aside>
       )}
-      {p.view !== 'score' && (
+      {p.roll}
+      {(p.view === 'source' || p.view === 'both') && (
         <Panel
           onSign={onSign}
           onRegion={onRegion}
@@ -732,7 +738,7 @@ export function ScoreView(p: Props & { lang: Lang }) {
           lang={p.lang}
         />
       )}
-      {p.view !== 'source' &&
+      {(p.view === 'score' || p.view === 'both') &&
         (error ? (
           <p className="center">{p.t.invalid}</p>
         ) : !drawings[0] ? (
