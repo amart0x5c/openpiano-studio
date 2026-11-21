@@ -9,6 +9,8 @@ export type StudioInfo = {
   engine: boolean
   enginePath: string
   engineBytes?: number
+  fingeringBytes?: number
+  fingeringPath: string
   locale: string
   version: string
 }
@@ -22,7 +24,16 @@ export type Exercise = {
 }
 export type Activity = { seconds: number; bar: number; date: number }
 export type Journal = { exercises: Exercise[]; playback: Record<string, Activity> }
+export type FingeringKey = [
+  pitch: number,
+  staff: number,
+  startMs: number,
+  durationMs: number,
+  fixed: number,
+]
+
 export interface Studio {
+  fingering(keys: FingeringKey[]): Promise<number[]>
   provider(
     action: ProviderAction,
     route: Route,
@@ -46,7 +57,7 @@ export interface Studio {
   save(piece: Piece): Promise<Entry>
   recognize(image: string): Promise<string>
   cancel(): Promise<void>
-  openFolder(which: 'workspace' | 'engine' | 'root'): Promise<void>
+  openFolder(which: 'workspace' | 'engine' | 'fingering' | 'root'): Promise<void>
   chooseWorkspace(): Promise<StudioInfo>
 }
 declare global {

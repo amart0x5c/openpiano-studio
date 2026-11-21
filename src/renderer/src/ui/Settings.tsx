@@ -15,10 +15,11 @@ import {
   Play,
   AudioLines,
   ScanLine,
+  Hand,
   Check,
 } from 'lucide-react'
 import { defaultInstruction, maxInstructionLength } from '../../../shared/ai'
-import type { StudioInfo } from '../../../shared/studio'
+import type { StudioInfo, StaffChoice } from '../../../shared/studio'
 import { languages, type Names, type Strings } from '../i18n'
 import { preview } from '../music/sound'
 
@@ -26,6 +27,11 @@ export type Preferences = {
   names: Names
   labels: boolean
   keys: boolean
+  showHands: boolean
+  handSide: StaffChoice
+  handNumbers: boolean
+  noteFingers: boolean
+  handTransparency: number
   metronome: boolean
   volume: number
   reopenLast: boolean
@@ -40,6 +46,11 @@ export function loadPreferences(): Preferences {
     names: name === 'uk' || name === 'en' ? name : 'auto',
     labels: localStorage.labels !== 'false',
     keys: localStorage.keys !== 'false',
+    showHands: localStorage.showHands === 'true',
+    handSide: localStorage.handSide === '1' ? 1 : localStorage.handSide === '2' ? 2 : 0,
+    handNumbers: localStorage.handNumbers !== 'false',
+    noteFingers: localStorage.noteFingers === 'true',
+    handTransparency: Math.min(90, Math.max(0, Number(localStorage.handTransparency ?? 15) || 0)),
     metronome: localStorage.metronome === 'true',
     volume: Number.isFinite(vol) && vol >= 0 && vol <= 1 ? vol : 0.7,
     reopenLast: localStorage.reopenLast !== 'false',
@@ -96,7 +107,11 @@ export function Settings({
     setSaved(value)
     setDraft(value)
   }
-  function folder(which: 'root' | 'workspace' | 'engine', title: string, path: string) {
+  function folder(
+    which: 'root' | 'workspace' | 'engine' | 'fingering',
+    title: string,
+    path: string,
+  ) {
     return (
       <div className="folder">
         <div>
@@ -288,6 +303,19 @@ export function Settings({
                 )}
               <hr />
               <div className="component">
+                <Hand />
+                <strong>{t.fingering.component}</strong>
+              </div>
+              {folder(
+                'fingering',
+                'Lumikey 0.3.0 · CPU' +
+                  (info.fingeringBytes
+                    ? ' · ' + Math.round(info.fingeringBytes / 1048576) + ' ' + t.sizeUnit
+                    : ''),
+                info.fingeringPath,
+              )}
+              <hr />
+              <div className="component">
                 <AudioLines />
                 <strong>{t.pianoSound}</strong>
                 <span>
@@ -312,6 +340,8 @@ export function Settings({
               <p>llama.cpp b13525 · MIT · Components/Assistant/LICENSE*</p>
               <p>Google Gemma 4 · ggml-org · Mistral AI Ministral 3 · Apache-2.0</p>
               <p>Verovio · LGPL-3.0-only</p>
+              <p>Godot XR Tools · Miodrag Sejic · CC0 1.0</p>
+              <p>Three.js r180 · Lumikey 0.3.0 · MIT</p>
               <p>Electron · React · fflate · ONNX Runtime · MIT</p>
               <p>PDF.js · DOMPurify · Apache-2.0</p>
               <p>Lucide · ISC</p>

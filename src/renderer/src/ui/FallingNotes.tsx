@@ -15,6 +15,7 @@ type Props = {
   beat: number
   layout: Layout
   zoom: number
+  fingers?: ReadonlyMap<Note, number>
   names: Lang | null
   t: Strings
   keys: ReactNode
@@ -53,6 +54,7 @@ export function FallingNotes({
   beat,
   zoom,
   names,
+  fingers,
   t,
   selected,
   active,
@@ -171,11 +173,15 @@ export function FallingNotes({
       g.lineWidth = picked ? 2.5 : 1
       g.stroke()
       const bottom = Math.min(h, b.y + b.h)
-      if (names && bottom - Math.max(0, b.y) > 12 && b.w > 8) {
+      const finger = fingers?.get(n)
+      const available = bottom - Math.max(0, b.y)
+      if ((names || finger) && available > 12 && b.w > 8) {
         g.fillStyle = '#fff'
         g.textAlign = 'center'
         g.font = 'bold 11px system-ui'
-        g.fillText(label(n, names), b.x + b.w / 2, bottom - 4, b.w - 2)
+        if (finger) g.fillText(String(finger), b.x + b.w / 2, bottom - 4, b.w - 2)
+        if (names && (!finger || available > 25))
+          g.fillText(label(n, names), b.x + b.w / 2, bottom - (finger ? 17 : 4), b.w - 2)
       }
     }
     g.globalAlpha = 1
@@ -188,7 +194,7 @@ export function FallingNotes({
       g.fillStyle = light[n.staff === 1 ? 0 : 1]
       g.fillRect(k.x * w, h - 4, k.w * w, 4)
     }
-  }, [size, beat, zoom, names, layout, score, index, chosen, active, range, staff, unit])
+  }, [size, beat, zoom, names, fingers, layout, score, index, chosen, active, range, staff, unit])
   function point(e: PointerEvent<HTMLCanvasElement>) {
     const { left, top } = e.currentTarget.getBoundingClientRect()
     return { x: e.clientX - left, y: e.clientY - top }

@@ -83,6 +83,11 @@ add(
   ),
 )
 include('recognition', engine, 'Components/Recognize/')
+for (const file of Object.keys(
+  JSON.parse(readFileSync('licenses/preview.json', 'utf8')).fingering,
+)) {
+  add('fingering', 'Components/Fingering/' + file, join('.studio/Components/Fingering', file))
+}
 const { assistantFiles } = await import('./prepare-ai.mjs')
 for (const file of assistantFiles) {
   const name = 'Components/Assistant/' + file
@@ -91,7 +96,14 @@ for (const file of assistantFiles) {
 for (const name of notices) {
   add('notices', 'Licenses/engine/' + name, join('.studio/notices', name))
 }
-for (const name of ['preview.json', 'assistant.json', 'LGPL-3.0.txt', 'GPL-3.0.txt']) {
+for (const name of [
+  'preview.json',
+  'assistant.json',
+  'LGPL-3.0.txt',
+  'GPL-3.0.txt',
+  'godot-hands.txt',
+  'lumikey.txt',
+]) {
   add('notices', 'Licenses/' + name, 'licenses/' + name)
 }
 for (const name of [...Object.keys(pkg.dependencies), 'scheduler']) {

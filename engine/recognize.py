@@ -19,6 +19,11 @@ def missing_weight(*_args, **_kwargs):
 def main():
     worker = "--worker" in sys.argv
     sys.addaudithook(offline)
+    if "--fingering" in sys.argv:
+        from fingering import main as suggest
+        suggest()
+        return
+
     import onnxruntime as ort
 
     # homr 1.0 exposes neither the CPU thread count nor the segmentation batch

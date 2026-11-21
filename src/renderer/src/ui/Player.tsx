@@ -1,3 +1,6 @@
+import { HandControls } from '../hands/HandControls'
+import { Hands } from '../hands/Hands'
+import { useFingering } from '../hands/useFingering'
 import { usePractice } from './usePractice'
 import { defaults, PracticeBar, PracticeStatus } from './Practice'
 import { useInstrument } from './useInstrument'
@@ -243,7 +246,12 @@ export function Player({
       ),
     [min, max, instrument.base, midi.active],
   )
-  const active = audition.length ? audition : playing || positioned ? cursor.sounding(beat) : idle
+  const showPosition = !training && !performing && prefs.showHands && keys && !hasSelection
+  const active = audition.length
+    ? audition
+    : playing || positioned || showPosition
+      ? cursor.sounding(beat)
+      : idle
   const currentRests =
     (playing || positioned) && restSigns.length
       ? restSigns.filter(
@@ -427,7 +435,7 @@ export function Player({
     function key(e: KeyboardEvent) {
       if (
         e.target instanceof HTMLTextAreaElement ||
-        (e.target instanceof HTMLElement && e.target.closest('.assistant'))
+        (e.target instanceof HTMLElement && e.target.closest('.assistant, .hand-menu'))
       )
         return
       if (paused || e.altKey || e.metaKey || e.ctrlKey || e.target instanceof HTMLSelectElement)
@@ -455,7 +463,7 @@ export function Player({
   })
   const single = selected.length === 1 && !signs.length ? selected[0] : undefined
   const visibleNotes =
-    audition.length || playing || positioned
+    audition.length || playing || positioned || showPosition
       ? active
       : single
         ? [single]
@@ -475,8 +483,39 @@ export function Player({
         : (practice.upcoming?.notes ?? idle)
       : idle
     : visibleNotes
+  const hints = !performing && (!training || settings.hints)
+  const showHands = hints && keys && prefs.showHands
+  const fixedSide = training && staff !== 0
+  const side = fixedSide ? staff : prefs.handSide
+  const status = useFingering(score, showHands || (hints && prefs.noteFingers), side)
+  const fingers = prefs.noteFingers ? status.fingers : undefined
+  // A single-note preview and "Hear together" show only the keys being auditioned.
+  const handNotes = audition.length
+    ? audition
+    : !training && !playing && !positioned && hasSelection
+      ? selected
+      : notes
+  const handTime =
+    training && !settings.timed && practice.upcoming
+      ? Math.max(beat, practice.upcoming.notes[0].start)
+      : beat
   const piano = keys && (
     <Keyboard
+      hands={
+        showHands &&
+        status.fingers &&
+        !(training && feedback.done) && (
+          <Hands
+            notes={handNotes}
+            fingers={status.fingers}
+            time={handTime}
+            layout={layout}
+            numbers={prefs.handNumbers}
+            transparency={prefs.handTransparency}
+            unavailable={t.fingering.unavailable}
+          />
+        )
+      }
       active={suggested}
       lang={lang}
       instrument={instrument}
@@ -594,6 +633,7 @@ export function Player({
               range={range}
               staff={training ? staff : 0}
               keys={piano}
+              fingers={fingers}
               active={highlight}
               names={show ? lang : null}
               pick={pick}
@@ -603,6 +643,7 @@ export function Player({
         }
         active={highlight}
         bpm={playbackBpm}
+        fingers={fingers}
         viewport={viewport}
         setZoom={setZoom}
         {...{ score, zoom, view, lang, playing, selected, signs, currentRests, t, demo }}
@@ -823,6 +864,9 @@ export function Player({
             )}
           </div>
           <i />
+          {!performing && (
+            <HandControls {...{ prefs, configure, t, side, fixedSide, status }} enabled={hints} />
+          )}
           <button
             title={keys ? t.hideKeyboard : t.openKeyboard}
             aria-pressed={keys}

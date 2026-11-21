@@ -26,6 +26,7 @@ const studio: Studio = {
   removePiece: (id) => ipcRenderer.invoke('library:remove', id),
   load: (id) => ipcRenderer.invoke('library:load', id),
   save: (piece) => ipcRenderer.invoke('library:save', piece),
+  fingering: (keys) => ipcRenderer.invoke('fingering', keys),
   recognize: (image) => ipcRenderer.invoke('recognize', image),
   cancel: () => ipcRenderer.invoke('recognize:cancel'),
   openFolder: (which) => ipcRenderer.invoke('open-folder', which),

@@ -36,14 +36,14 @@ const library = new Library(root)
 const engine = new Recognizer(base, !app.isPackaged)
 const devURL = !app.isPackaged && process.env.ELECTRON_RENDERER_URL
 
-function recognitionSize() {
+function componentSize(component: string) {
   if (!app.isPackaged) return
   try {
     const files: { component: string; bytes: number }[] = JSON.parse(
       readFileSync(join(base, 'components.json'), 'utf8'),
     ).files
     return files
-      .filter((f) => f.component === 'recognition')
+      .filter((f) => f.component === component)
       .reduce((total, file) => total + file.bytes, 0)
   } catch {
     return undefined
@@ -56,7 +56,9 @@ function info(): StudioInfo {
     workspace: library.directory,
     engine: engine.available,
     enginePath: engine.directory,
-    engineBytes: recognitionSize(),
+    engineBytes: componentSize('recognition'),
+    fingeringPath: engine.fingeringPath,
+    fingeringBytes: componentSize('fingering'),
     locale: app.getLocale(),
     version: app.getVersion(),
   }
@@ -141,11 +143,18 @@ app.whenReady().then(async () => {
   ipcMain.handle('library:remove', (_, id) => library.remove(id))
   ipcMain.handle('library:save', (_, piece) => library.save(piece))
   ipcMain.handle('library:load', (_, id) => library.load(id))
+  ipcMain.handle('fingering', (_, keys) => engine.fingering(keys))
   ipcMain.handle('recognize', (_, image) => engine.recognize(image))
   ipcMain.handle('recognize:cancel', () => engine.cancel())
   ipcMain.handle('open-folder', async (_, which) => {
     const error = await shell.openPath(
-      which === 'workspace' ? library.directory : which === 'engine' ? engine.directory : root,
+      which === 'workspace'
+        ? library.directory
+        : which === 'engine'
+          ? engine.directory
+          : which === 'fingering'
+            ? engine.fingeringPath
+            : root,
     )
     if (error) throw new Error('Folder unavailable')
   })
@@ -157,10 +166,14 @@ app.whenReady().then(async () => {
     return info()
   })
   win.once('ready-to-show', () => (smoke ? win.showInactive() : win.show()))
-  win.webContents.on('render-process-gone', () => void engine.cancel())
+  win.webContents.on('render-process-gone', () => {
+    engine.stopFingering()
+    void engine.cancel()
+  })
   if (devURL) await win.loadURL(devURL)
   else await win.loadFile(join(here, '../renderer/index.html'))
 })
 app.on('window-all-closed', () => {
+  engine.stopFingering()
   void engine.cancel().finally(() => app.quit())
 })

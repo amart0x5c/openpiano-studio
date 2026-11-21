@@ -45,7 +45,14 @@ for (const line of requirements) {
   if (!version || version !== review.engine[name]?.[0]) requireReview(line)
 }
 
+if (sha(JSON.stringify(json('src/renderer/src/hands/godot.json')) + '\n') !== review.godotHands)
+  requireReview('Hand geometry changed')
+
 if (process.argv.includes('--engine')) {
+  for (const [file, hash] of Object.entries(review.fingering)) {
+    if (sha(readFileSync(join('.studio/Components/Fingering', file))) !== hash)
+      requireReview('Fingering model changed')
+  }
   const dir = '.studio/Components/Recognize'
   const files = readdirSync(dir, { recursive: true }).filter((file) =>
     file.toLowerCase().endsWith('.onnx'),

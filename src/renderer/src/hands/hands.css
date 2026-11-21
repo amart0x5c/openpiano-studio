@@ -1,0 +1,219 @@
+.hand-controls {
+  display: flex;
+  align-items: center;
+  position: relative;
+  border-radius: 10px;
+  background: #f3f4fa;
+}
+.hand-toggle {
+  border-radius: 10px 0 0 10px;
+}
+.hand-options {
+  border-radius: 0 10px 10px 0;
+  min-width: 23px;
+  padding: 0 4px;
+  border-left: 1px solid #dddfee;
+}
+.hand-options[aria-expanded='true'] {
+  color: var(--purple);
+  background: var(--tint);
+}
+.transport .hand-options svg {
+  width: 15px;
+}
+.hand-loading {
+  animation: hand-turn 1s linear infinite;
+}
+@keyframes hand-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+.hand-menu,
+.hand-failed {
+  position: absolute;
+  z-index: 12;
+  right: 0;
+  bottom: calc(100% + 12px);
+  width: 322px;
+  border-radius: 16px;
+  padding: 17px;
+  background: white;
+  box-shadow:
+    0 8px 36px #21274623,
+    0 2px 6px #3436630b;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  display: grid;
+  gap: 13px;
+  max-height: min(56vh, 450px);
+  overflow: auto;
+}
+.hand-failed {
+  width: 265px;
+}
+.hand-menu + .hand-failed {
+  right: 330px;
+}
+.hand-menu strong {
+  font-size: 15px;
+}
+.hand-sides {
+  display: flex;
+  border-radius: 11px;
+  padding: 3px;
+  background: #f2f3f9;
+}
+.hand-sides button {
+  flex: 1;
+  font-size: 12px;
+  padding: 0 5px;
+  min-height: 30px;
+}
+.hand-sides button[aria-pressed='true'] {
+  background: white;
+  box-shadow: 0 1px 4px #25224f19;
+  opacity: 1;
+}
+.hand-menu label,
+.hand-transparency span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+}
+.hand-menu input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--purple);
+  margin: 0;
+  cursor: pointer;
+}
+.hand-menu .hand-transparency {
+  display: block;
+  padding-top: 11px;
+  border-top: 1px solid var(--line);
+}
+.hand-menu output,
+.hand-failed button {
+  color: var(--purple);
+}
+.hand-menu small {
+  color: var(--muted);
+  font-weight: 550;
+  font-size: 12px;
+}
+.key-bed.with-hands {
+  overflow: hidden;
+  --cuffs: clamp(46px, 8.4vh, 98px);
+  padding-bottom: var(--cuffs);
+  flex: none;
+}
+.key-bed.with-hands .keys {
+  height: clamp(97px, min(17vh, 13vw), 205px);
+}
+.hand-stage {
+  position: absolute;
+  pointer-events: none;
+  inset: 0;
+  width: 100%;
+  height: calc(100% + var(--cuffs));
+  z-index: 4;
+  filter: drop-shadow(1px 3px 3px #13172c4a);
+}
+.finger-badge,
+.hand-unavailable {
+  pointer-events: none;
+  position: absolute;
+  z-index: 5;
+  translate: -50% -50%;
+  font-weight: 800;
+  color: #2e2557;
+  background: #f9f7ffcc;
+  line-height: 1.4;
+  font-size: clamp(9px, 0.85vw, 15px);
+  width: 1.45em;
+  border-radius: 50%;
+  text-align: center;
+  box-shadow: 0 1px 3px #27254420;
+}
+.finger-badge.hand2 {
+  color: #0c4842;
+}
+.finger-badge.contact {
+  background: #453190;
+  color: white;
+  outline: 1.5px solid white;
+}
+.finger-badge.hand2.contact {
+  background: #065b57;
+}
+.hand-unavailable {
+  top: 115%;
+  left: 50%;
+  color: white;
+  background: transparent;
+  width: 90%;
+  border-radius: 0;
+}
+.with-hands .key.white kbd {
+  bottom: 68%;
+}
+.with-hands .key.black kbd {
+  bottom: 45%;
+}
+.with-hands .key.white span {
+  bottom: 66%;
+  font-size: clamp(8px, 0.71vw, 12px);
+}
+.with-hands .key.white span:has(sub) {
+  left: 37%;
+}
+.with-hands .key.active.white span,
+.with-hands .key.pressed.white span {
+  z-index: 2;
+  left: 50%;
+  border-radius: 5px;
+  padding: 1px 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.with-hands .key.white kbd + span {
+  display: none;
+}
+.with-hands .key i {
+  display: none;
+}
+.note-label > span + span {
+  margin-left: 0.25em;
+}
+.note-finger {
+  display: inline-block;
+  line-height: 1.24;
+  text-align: center;
+  min-width: 1.24em;
+  background: var(--tint);
+  border-radius: 0.32em;
+  font-size: 0.95em;
+  margin-left: 0.08em;
+}
+.below .note-finger {
+  background: #dbf8f4;
+}
+@media (max-width: 1160px) {
+  .transport {
+    gap: 4px;
+  }
+  .transport > i {
+    margin: 0 2px;
+  }
+  .transport .scrubber {
+    margin: 0 3px;
+  }
+}
+@media (max-width: 950px) {
+  .scrubber > span {
+    display: none;
+  }
+}

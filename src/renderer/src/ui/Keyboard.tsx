@@ -6,6 +6,7 @@ import { pianoLetters } from '../music/practice'
 import { languages, type Lang } from '../i18n'
 
 type Props = {
+  hands?: React.ReactNode
   active: Note[]
   lang: Lang
   layout: Layout
@@ -14,12 +15,12 @@ type Props = {
   matched?: number[]
   wrong?: number
 }
-export function Keyboard({ active, lang, layout, instrument, letters, matched, wrong }: Props) {
+export function Keyboard({ hands, active, lang, layout, instrument, letters, matched, wrong }: Props) {
   const { held, sustained } = useMidi().frame
   const { down, press, release, base } = instrument
   const sounding = new Map(active.map((n) => [n.midi, n.staff]))
   return (
-    <div className="key-bed">
+    <div className={'key-bed' + (hands ? ' with-hands' : '')}>
       <div className="keys">
         {layout.map(({ pitch: key, black, index, x, w }) => {
           const hand = sounding.get(key)
@@ -69,6 +70,7 @@ export function Keyboard({ active, lang, layout, instrument, letters, matched, w
             </button>
           )
         })}
+        {hands}
       </div>
     </div>
   )

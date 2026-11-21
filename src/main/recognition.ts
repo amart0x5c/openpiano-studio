@@ -1,5 +1,6 @@
 import { createInterface } from 'node:readline'
-import { spawn } from 'node:child_process'
+import type { FingeringKey } from '../shared/studio'
+import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, dirname } from 'node:path'
@@ -13,12 +14,14 @@ export class Recognizer {
   private exe: string
   private args: string[]
   readonly directory: string
+  readonly fingeringPath: string
 
   constructor(
     private root: string,
     dev: boolean,
   ) {
     const win = process.platform === 'win32'
+    this.fingeringPath = join(root, 'Components', 'Fingering')
     this.directory = join(root, 'Components', 'Recognize')
     this.exe = join(this.directory, win ? 'Recognize.exe' : 'Recognize')
     this.args = []
@@ -32,6 +35,71 @@ export class Recognizer {
   get available() {
     return existsSync(this.exe)
   }
+  private prediction?: ReturnType<typeof execFile>
+
+  stopFingering() {
+    this.prediction?.kill()
+    this.prediction = undefined
+  }
+
+  async fingering(keys: FingeringKey[]): Promise<number[]> {
+    if (
+      !Array.isArray(keys) ||
+      keys.length > 100000 ||
+      !keys.every(
+        (k) =>
+          Array.isArray(k) &&
+          k.length === 5 &&
+          k.every(Number.isSafeInteger) &&
+          k[0] >= 21 &&
+          k[0] <= 108 &&
+          (k[1] === 1 || k[1] === 2) &&
+          k[2] >= 0 &&
+          k[3] > 0 &&
+          k[4] >= 0 &&
+          k[4] <= 5,
+      )
+    )
+      throw Error('Invalid fingering request')
+    this.stopFingering()
+    // Reuse the offline ONNX runtime without loading the page recognition pipeline.
+    return new Promise((resolve, reject) => {
+      const child = execFile(
+        this.exe,
+        [...this.args, '--fingering'],
+        {
+          cwd: this.fingeringPath,
+          windowsHide: true,
+          timeout: 90000,
+          encoding: 'utf8',
+          env: { ...process.env, OPENBLAS_NUM_THREADS: '1', OMP_NUM_THREADS: '1' },
+        },
+        (error, data) => {
+          if (this.prediction === child) this.prediction = undefined
+          if (!error) {
+            try {
+              const result = JSON.parse(data)
+              if (
+                Array.isArray(result) &&
+                result.length === keys.length &&
+                result.every((f) => Number.isInteger(f) && f >= 0 && f <= 5)
+              ) {
+                resolve(result)
+                return
+              }
+            } catch {
+              /* Unexpected worker output. */
+            }
+          }
+          reject(Error('Fingering unavailable'))
+        },
+      )
+      this.prediction = child
+      child.stdin?.on('error', () => child.kill())
+      child.stdin?.end(JSON.stringify(keys))
+    })
+  }
+
   private launch(cwd: string) {
     const child = spawn(this.exe, [...this.args, '--worker'], {
       cwd,
@@ -110,7 +178,10 @@ export class Recognizer {
         this.worker = this.launch(cwd)
       }
       const worker = this.worker
-      await writeFile(join(worker.cwd, 'page.png'), Buffer.from(dataUrl.slice(prefix.length), 'base64'))
+      await writeFile(
+        join(worker.cwd, 'page.png'),
+        Buffer.from(dataUrl.slice(prefix.length), 'base64'),
+      )
       if (this.cancelled || !(await worker.request()) || this.cancelled)
         throw Error('Recognition failed')
       const xml = await readFile(join(worker.cwd, 'page.musicxml'), 'utf8')

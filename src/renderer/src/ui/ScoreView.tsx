@@ -22,6 +22,7 @@ type Props = {
   zoom: number
   setZoom: Dispatch<SetStateAction<number>>
   viewport: Viewport
+  fingers?: ReadonlyMap<Note, number>
   names: Lang | null
   t: Strings
   demo: boolean
@@ -95,6 +96,7 @@ type SurfaceProps = {
   onSign: (sign: Sign) => void
   markup?: string
   image?: string
+  fingers?: ReadonlyMap<Note, number>
   names: Lang | null
   lang: Lang
   t: Strings
@@ -105,6 +107,7 @@ const Surface = memo(function Surface({
   markup,
   image,
   names,
+  fingers,
   lang,
   t,
   score,
@@ -175,7 +178,7 @@ const Surface = memo(function Surface({
   }, [markup, notes, meta, score, t])
   useLayoutEffect(() => {
     const el = ref.current?.parentElement
-    if (!el || !names || !hits.length) return
+    if (!el || (!names && !fingers) || !hits.length) return
     const place = () => packLabels(el)
     place()
     const resize = new ResizeObserver(place)
@@ -184,7 +187,7 @@ const Surface = memo(function Surface({
       if (el.isConnected) place()
     })
     return () => resize.disconnect()
-  }, [names, hits])
+  }, [names, fingers, hits])
   // One label per chord and staff.
   const labels = useMemo(() => {
     const groups = new Map<string, Hit[]>()
@@ -244,9 +247,10 @@ const Surface = memo(function Surface({
           title={label(n, lang) + n.octave + ' · ' + t.bar + ' ' + n.bar}
         />
       ))}
-      {names &&
+      {(names || fingers) &&
         !image &&
         labels.map((group) => {
+          if (!names && !group.some(({ n }) => fingers?.has(n))) return null
           const upper = group[0].n.staff === 1
           const top = (upper ? Math.min : Math.max)(...group.map((h) => h.labelY))
           const ordered = group.slice().sort((a, b) => b.n.midi - a.n.midi)
@@ -256,7 +260,12 @@ const Surface = memo(function Surface({
               className={'note-label ' + (upper ? 'above' : 'below')}
               style={{ left: group[0].x + '%', top: top + '%' }}
             >
-              {ordered.map((p) => label(p.n, names)).join(' ')}
+              {ordered.map(({ n }) => (
+                <span key={n.id}>
+                  {names && label(n, names)}
+                  {fingers?.has(n) && <b className="note-finger">{fingers.get(n)}</b>}
+                </span>
+              ))}
             </span>
           )
         })}
@@ -604,6 +613,7 @@ function Panel({
                   markup={markup}
                   notes={page.notes}
                   names={p.names}
+                  fingers={p.fingers}
                   lang={lang}
                   t={t}
                 />
