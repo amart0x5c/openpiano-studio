@@ -1,5 +1,14 @@
 import type { Route, ProviderAction, ProviderResult } from './providers'
 import type { Action, Status, Request, Answer } from './ai'
+// Original image coordinates. A candidate becomes a fingering only after score matching.
+export type PrintedDigit = [
+  x: number,
+  y: number,
+  finger: number,
+  staffTop: number,
+  staffSpace: number,
+]
+export type PrintedFingering = { pages: PrintedDigit[][]; enabled: boolean }
 export type ScorePage = { xml: string; image?: string }
 export type Piece = { title: string; pages: ScorePage[] }
 export type Entry = { id: string; title: string; date: number; pageCount: number }
@@ -33,6 +42,7 @@ export type FingeringKey = [
 ]
 
 export interface Studio {
+  printedFingering(id: string, enabled?: boolean): Promise<PrintedFingering>
   fingering(keys: FingeringKey[]): Promise<number[]>
   provider(
     action: ProviderAction,

@@ -2,7 +2,15 @@ import { mkdirSync, readFileSync, existsSync } from 'node:fs'
 import { readFile, writeFile, readdir, mkdir, rename, lstat, rm } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { isAbsolute, join, resolve } from 'node:path'
-import type { Entry, Piece, Journal, Exercise } from '../shared/studio'
+import type {
+  Entry,
+  Piece,
+  Journal,
+  Exercise,
+  PrintedDigit,
+  PrintedFingering,
+  ScorePage,
+} from '../shared/studio'
 
 export class Library {
   readonly pointer: string
@@ -182,7 +190,15 @@ export class Library {
       if (!(await lstat(library)).isDirectory() || !(await lstat(folder)).isDirectory())
         throw Error('Unexpected library path')
       const files = await readdir(folder, { withFileTypes: true })
-      const known = ['entry.json', 'entry.json.new', 'score.json', 'review.json', 'review.json.new']
+      const known = [
+        'entry.json',
+        'entry.json.new',
+        'score.json',
+        'review.json',
+        'review.json.new',
+        'fingering.json',
+        'fingering.json.new',
+      ]
       if (files.some((file) => !file.isFile() || !known.includes(file.name)))
         throw Error('Unexpected files in library entry')
       const entry = JSON.parse(await readFile(join(folder, 'entry.json'), 'utf8'))
@@ -206,6 +222,44 @@ export class Library {
         throw error
       }
       return next
+    })
+  }
+
+  // Both empty and positive results are cached. Never hold the library write
+  // queue during OCR or alter the imported images and MusicXML.
+  async printedFingering(
+    id: string,
+    scan: (pages: ScorePage[]) => Promise<PrintedDigit[][]>,
+    enabled?: boolean,
+  ): Promise<PrintedFingering> {
+    if (!isId(id) || (enabled !== undefined && typeof enabled !== 'boolean'))
+      throw Error('Invalid fingering request')
+    const folder = join(this.directory, 'Library', id)
+    const path = join(folder, 'fingering.json')
+    const read = async (): Promise<PrintedFingering> => {
+      const data = JSON.parse(await readFile(path, 'utf8'))
+      if (typeof data?.enabled !== 'boolean' || !validDigits(data.pages))
+        throw Error('Invalid fingering data')
+      return data
+    }
+    const write = async (data: PrintedFingering) => {
+      await writeFile(path + '.new', JSON.stringify(data), 'utf8')
+      await rename(path + '.new', path)
+      return data
+    }
+    if (enabled !== undefined)
+      return this.enqueue(async () => write({ ...(await read()), enabled }))
+    const root = this.directory
+    await this.writes
+    if (existsSync(path)) return read()
+    if (this.directory !== root) throw Error('Workspace changed')
+    const piece = await this.load(id)
+    const pages = await scan(piece.pages)
+    if (!validDigits(pages) || pages.length !== piece.pages.length)
+      throw Error('Invalid OCR output')
+    return this.enqueue(async () => {
+      if (existsSync(path)) return read()
+      return write({ pages, enabled: false })
     })
   }
 
@@ -259,4 +313,26 @@ export class Library {
 }
 function isId(id: string) {
   return typeof id === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)
+}
+
+function validDigits(pages: PrintedDigit[][]) {
+  return (
+    Array.isArray(pages) &&
+    pages.length <= 50 &&
+    pages.every(
+      (page) =>
+        Array.isArray(page) &&
+        page.length <= 1800 &&
+        page.every(
+          (d) =>
+            Array.isArray(d) &&
+            d.length === 5 &&
+            d.every(Number.isFinite) &&
+            Number.isInteger(d[2]) &&
+            d[2] >= 1 &&
+            d[2] <= 5 &&
+            d[4] > 0,
+        ),
+    )
+  )
 }

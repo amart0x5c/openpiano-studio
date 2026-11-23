@@ -1,6 +1,7 @@
 import { test, expect } from 'vitest'
 import { readFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import type { PrintedDigit } from '../src/shared/studio'
 import { Library } from '../src/main/storage'
 
 test('deleting a managed copy clears its review and progress, not another copy with the same name', async () => {
@@ -30,6 +31,43 @@ test('deleting a managed copy clears its review and progress, not another copy w
     await expect(book.remove(b.id)).rejects.toThrow()
     expect(await book.load(b.id)).toEqual(piece)
     expect(await book.journal()).toEqual(progress)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('a printed fingering choice survives restart per piece without rewriting or rescanning originals', async () => {
+  await mkdir('.studio', { recursive: true })
+  const root = await mkdtemp(resolve('.studio/printed-test-'))
+  try {
+    const library = new Library(root)
+    const piece = { title: 'Etude', pages: [{ xml: '<score-partwise/>', image: 'page' }] }
+    const { id } = await library.save(piece)
+    const second = await library.save(piece)
+    let count = 0
+    const scan = async () => {
+      count++
+      return [[[84, 60, 5, 66, 8] as PrintedDigit]]
+    }
+    expect((await library.printedFingering(id, scan)).enabled).toBe(false)
+    await library.printedFingering(id, scan, true)
+    const reopened = new Library(root)
+    expect((await reopened.printedFingering(id, scan)).enabled).toBe(true)
+    expect(count).toBe(1)
+    expect(await reopened.load(id)).toEqual(piece)
+    await expect(
+      reopened.printedFingering(second.id, async () => {
+        throw Error('offline failure')
+      }),
+    ).rejects.toThrow()
+    expect(await reopened.printedFingering(second.id, async () => [[]])).toEqual({
+      enabled: false,
+      pages: [[]],
+    })
+    await reopened.printedFingering(second.id, scan)
+    expect(count).toBe(1)
+    await reopened.remove(id)
+    expect(await reopened.list()).toEqual([second])
   } finally {
     await rm(root, { recursive: true, force: true })
   }

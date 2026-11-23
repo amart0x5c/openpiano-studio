@@ -1,5 +1,6 @@
 import { createInterface } from 'node:readline'
-import type { FingeringKey } from '../shared/studio'
+import { pipeline } from 'node:stream/promises'
+import type { FingeringKey, PrintedDigit, ScorePage } from '../shared/studio'
 import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -37,7 +38,65 @@ export class Recognizer {
   }
   private prediction?: ReturnType<typeof execFile>
 
+  private scanner?: ReturnType<typeof execFile>
+
+  // Share one local text recognizer across pages without starting homr again.
+  // This runs outside the import worker, so OCR failure cannot lose a score.
+  async readDigits(pages: ScorePage[]): Promise<PrintedDigit[][]> {
+    const prefix = 'data:image/png;base64,'
+    if (
+      pages.length > 50 ||
+      pages.some(
+        ({ image }) =>
+          image !== undefined &&
+          (typeof image !== 'string' || !image.startsWith(prefix) || image.length > 60_000_000),
+      )
+    )
+      throw Error('Invalid pages')
+    this.scanner?.kill()
+    return new Promise((resolve, reject) => {
+      const child = execFile(
+        this.exe,
+        [...this.args, '--printed'],
+        {
+          cwd: join(this.root, 'Temp'),
+          windowsHide: true,
+          encoding: 'utf8',
+          timeout: 30000 + pages.length * 10000,
+          maxBuffer: 6_000_000,
+          env: { ...process.env, OPENBLAS_NUM_THREADS: '1', OMP_NUM_THREADS: '1' },
+        },
+        (error, output) => {
+          if (this.scanner === child) this.scanner = undefined
+          if (!error) {
+            try {
+              const results = output
+                .trim()
+                .split(/\r?\n/)
+                .map((line) => JSON.parse(line))
+              if (results.length === pages.length) {
+                resolve(results)
+                return
+              }
+            } catch {
+              /* A partial response is not a completed scan. */
+            }
+          }
+          reject(Error('Could not read printed fingering'))
+        },
+      )
+      this.scanner = child
+      // Respect pipe backpressure instead of queueing the whole book in memory.
+      function* images() {
+        for (const { image } of pages) yield (image?.slice(prefix.length) ?? '') + '\n'
+      }
+      if (child.stdin) void pipeline(images(), child.stdin).catch(() => child.kill())
+    })
+  }
+
   stopFingering() {
+    this.scanner?.kill()
+    this.scanner = undefined
     this.prediction?.kill()
     this.prediction = undefined
   }

@@ -5,7 +5,7 @@ export type Fingering = ReadonlyMap<Note, number>
 
 // Voices in unison share one physical key. Tied notes use one continuous press.
 // Work in score time so changing playback speed never changes the fingering.
-export function fingerInputs(score: Score) {
+export function fingerInputs(score: Score, printed?: Fingering) {
   const ms = (beat: number) => Math.round((beat * 60000) / score.tempo)
   const keys: FingeringKey[] = []
   const members: Note[][] = []
@@ -27,14 +27,14 @@ export function fingerInputs(score: Score) {
     }
     members[i].push(note, ...continuations)
     keys[i][3] = Math.max(1, keys[i][3], ms(at + length) - start)
-    const fixed = note.finger ?? 0
+    const fixed = note.finger ?? printed?.get(note) ?? 0
     if (Number.isInteger(fixed) && fixed >= 1 && fixed <= 5) keys[i][4] ||= fixed
   }
   return { keys, members }
 }
 
-export async function suggestFingers(score: Score) {
-  const { keys, members } = fingerInputs(score)
+export async function suggestFingers(score: Score, printed?: Fingering) {
+  const { keys, members } = fingerInputs(score, printed)
   const result = await window.studio.fingering(keys)
   const fingers = new Map<Note, number>()
   result.forEach((f, i) => {

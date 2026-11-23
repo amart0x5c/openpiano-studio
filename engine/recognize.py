@@ -19,6 +19,10 @@ def missing_weight(*_args, **_kwargs):
 def main():
     worker = "--worker" in sys.argv
     sys.addaudithook(offline)
+    if "--printed" in sys.argv:
+        from printed import main as scan
+        scan()
+        return
     if "--fingering" in sys.argv:
         from fingering import main as suggest
         suggest()

@@ -1,6 +1,7 @@
 import { HandControls } from '../hands/HandControls'
 import { Hands } from '../hands/Hands'
 import { useFingering } from '../hands/useFingering'
+import { usePrinted } from '../hands/usePrinted'
 import { usePractice } from './usePractice'
 import { defaults, PracticeBar, PracticeStatus } from './Practice'
 import { useInstrument } from './useInstrument'
@@ -487,7 +488,13 @@ export function Player({
   const showHands = hints && keys && prefs.showHands
   const fixedSide = training && staff !== 0
   const side = fixedSide ? staff : prefs.handSide
-  const status = useFingering(score, showHands || (hints && prefs.noteFingers), side)
+  const printed = usePrinted(score, pieceId)
+  const status = useFingering(
+    score,
+    showHands || (hints && prefs.noteFingers),
+    side,
+    printed.matches,
+  )
   const fingers = prefs.noteFingers ? status.fingers : undefined
   // A single-note preview and "Hear together" show only the keys being auditioned.
   const handNotes = audition.length
@@ -865,7 +872,10 @@ export function Player({
           </div>
           <i />
           {!performing && (
-            <HandControls {...{ prefs, configure, t, side, fixedSide, status }} enabled={hints} />
+            <HandControls
+              {...{ prefs, configure, t, side, fixedSide, status, printed }}
+              enabled={hints}
+            />
           )}
           <button
             title={keys ? t.hideKeyboard : t.openKeyboard}

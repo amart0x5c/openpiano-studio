@@ -4,6 +4,7 @@ import type { CSSProperties } from 'react'
 import type { StaffChoice } from '../../../shared/studio'
 import type { Preferences, Configure } from '../ui/Settings'
 import type { Strings } from '../i18n'
+import type { usePrinted } from './usePrinted'
 import type { useFingering } from './useFingering'
 
 type Props = {
@@ -14,14 +15,31 @@ type Props = {
   side: StaffChoice
   fixedSide: boolean
   status: ReturnType<typeof useFingering>
+  printed: ReturnType<typeof usePrinted>
 }
 
-export function HandControls({ prefs, configure, t, enabled, side, fixedSide, status }: Props) {
+export function HandControls({
+  prefs,
+  configure,
+  t,
+  enabled,
+  side,
+  fixedSide,
+  status,
+  printed,
+}: Props) {
   const [open, setOpen] = useState(false)
   const area = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const visible = prefs.showHands && prefs.keys && enabled
   const text = t.fingering
+  function sourceHint() {
+    if (printed.scanning) return text.scan
+    if (printed.failed) return printed.available ? text.saveError : text.scanError
+    if (printed.written) return text.written
+    if (!printed.available) return text.empty
+    return printed.active ? text.fill : text.automatic
+  }
   useEffect(() => {
     if (!open) return
     function outside(event: Event) {
@@ -99,6 +117,27 @@ export function HandControls({ prefs, configure, t, enabled, side, fixedSide, st
               onChange={(e) => configure({ noteFingers: e.target.checked })}
             />
           </label>
+          <div className="printed-option">
+            <label>
+              {text.printed}
+              <input
+                type="checkbox"
+                data-printed
+                aria-describedby="printed-hint"
+                checked={printed.active || printed.written}
+                disabled={!printed.available || printed.saving}
+                onChange={(e) => void printed.change(e.target.checked)}
+              />
+            </label>
+            <small id="printed-hint" role="status" aria-busy={printed.scanning}>
+              {sourceHint()}
+            </small>
+            {printed.failed && !printed.available && (
+              <button className="chip" onClick={printed.retry}>
+                {text.retry}
+              </button>
+            )}
+          </div>
           <label className="hand-transparency">
             <span>
               {text.transparency}

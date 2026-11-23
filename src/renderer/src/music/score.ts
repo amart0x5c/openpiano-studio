@@ -16,6 +16,7 @@ export type Note = RhythmEvent & {
   alter: number
   octave: number
   finger?: number
+  tuplet?: boolean
   tieStart: boolean
   tieStop: boolean
   accidental?: string
@@ -242,7 +243,9 @@ export function parsePiece(piece: Piece): Score {
             step,
             alter,
             octave,
-            finger: Number(el.querySelector('notations technical fingering')?.textContent) || undefined,
+            tuplet: !!actual || !!el.querySelector('notations tuplet'),
+            finger:
+              Number(el.querySelector('notations technical fingering')?.textContent) || undefined,
             accidental: el.querySelector('accidental')?.textContent || undefined,
             clef: clefs.get(staff),
             fifths: fifths.get(staff) ?? fifths.get(0),

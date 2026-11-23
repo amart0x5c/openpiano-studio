@@ -49,11 +49,34 @@
   max-height: min(56vh, 450px);
   overflow: auto;
 }
+.hand-menu {
+  width: 338px;
+  gap: 10px;
+  padding: 15px 17px;
+}
+.printed-option small {
+  display: block;
+  margin-top: 4px;
+}
+.printed-option label:has(input:disabled) {
+  cursor: default;
+  color: var(--muted);
+}
+.hand-menu input[type='checkbox']:disabled {
+  cursor: default;
+}
+@media (max-height: 740px) {
+  .hand-menu {
+    gap: 7px;
+    padding: 12px 15px;
+    max-height: 57vh;
+  }
+}
 .hand-failed {
   width: 265px;
 }
 .hand-menu + .hand-failed {
-  right: 330px;
+  right: 348px;
 }
 .hand-menu strong {
   font-size: 15px;

@@ -375,6 +375,11 @@ try {
       await find('.paper-scroll:first-child .hit').count(),
     )
     await capture('recognized')
+    await click('.hand-options')
+    await find('#printed-hint[aria-busy="false"]').waitFor({ timeout: 25000 })
+    assert.equal(await find('.printed-option button').count(), 0)
+    assert.ok(await find('[data-printed]').isDisabled())
+    await w.keyboard.press('Escape')
     await click('.controls .zoom + button')
     const panels = find('.paper-scroll')
     await panels.evaluateAll((els) => els.forEach((el, i) => el.scrollTo(15 + i * 10, 90 + i * 60)))

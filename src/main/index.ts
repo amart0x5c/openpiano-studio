@@ -143,6 +143,9 @@ app.whenReady().then(async () => {
   ipcMain.handle('library:remove', (_, id) => library.remove(id))
   ipcMain.handle('library:save', (_, piece) => library.save(piece))
   ipcMain.handle('library:load', (_, id) => library.load(id))
+  ipcMain.handle('library:printed', (_, id, enabled) =>
+    library.printedFingering(id, (pages) => engine.readDigits(pages), enabled),
+  )
   ipcMain.handle('fingering', (_, keys) => engine.fingering(keys))
   ipcMain.handle('recognize', (_, image) => engine.recognize(image))
   ipcMain.handle('recognize:cancel', () => engine.cancel())
