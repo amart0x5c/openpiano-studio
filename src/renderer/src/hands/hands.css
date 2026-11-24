@@ -58,6 +58,9 @@
   display: block;
   margin-top: 4px;
 }
+.printed-option .chip {
+  margin-top: 7px;
+}
 .printed-option label:has(input:disabled) {
   cursor: default;
   color: var(--muted);
@@ -223,6 +226,36 @@
 }
 .below .note-finger {
   background: #dbf8f4;
+}
+.note-finger.from-original {
+  background: transparent;
+  color: #000;
+}
+.engraving .fing {
+  color: #000;
+  fill: currentColor;
+}
+.score-view[data-hide-written] .engraving .fing {
+  visibility: hidden;
+}
+.controls .fingering-toggle {
+  font-size: 14px;
+  padding: 0 7px;
+  gap: 6px;
+}
+.controls .fingering-toggle span {
+  font-size: 13px;
+}
+@media (max-width: 1190px) {
+  .controls .fingering-toggle span {
+    display: none;
+  }
+}
+.fingering-error {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  color: #a14620;
 }
 @media (max-width: 1160px) {
   .transport {

@@ -382,6 +382,28 @@ footer {
   min-width: 30px;
   padding: 4px;
 }
+.scan-fingering {
+  display: flex;
+  gap: 10px;
+  margin-top: 18px;
+  font-weight: 680;
+  cursor: pointer;
+}
+.scan-fingering input {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  margin: 2px 0 0;
+  accent-color: var(--purple);
+  cursor: pointer;
+}
+.scan-fingering small {
+  display: block;
+  color: var(--muted);
+  margin-top: 3px;
+  font-size: 12px;
+  font-weight: 550;
+}
 .thumb.bad {
   outline: 2px solid #e59690;
 }

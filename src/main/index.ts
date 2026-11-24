@@ -141,10 +141,10 @@ app.whenReady().then(async () => {
   ipcMain.handle('library:list', () => library.list())
   ipcMain.handle('library:rename', (_, id, title) => library.renamePiece(id, title))
   ipcMain.handle('library:remove', (_, id) => library.remove(id))
-  ipcMain.handle('library:save', (_, piece) => library.save(piece))
+  ipcMain.handle('library:save', (_, piece, scanFingering) => library.save(piece, scanFingering))
   ipcMain.handle('library:load', (_, id) => library.load(id))
-  ipcMain.handle('library:printed', (_, id, enabled) =>
-    library.printedFingering(id, (pages) => engine.readDigits(pages), enabled),
+  ipcMain.handle('library:printed', (_, id, action) =>
+    library.printedFingering(id, (pages) => engine.readDigits(pages), action),
   )
   ipcMain.handle('fingering', (_, keys) => engine.fingering(keys))
   ipcMain.handle('recognize', (_, image) => engine.recognize(image))

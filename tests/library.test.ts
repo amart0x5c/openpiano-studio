@@ -50,7 +50,7 @@ test('a printed fingering choice survives restart per piece without rewriting or
       return [[[84, 60, 5, 66, 8] as PrintedDigit]]
     }
     expect((await library.printedFingering(id, scan)).enabled).toBe(false)
-    await library.printedFingering(id, scan, true)
+    await library.printedFingering(id, scan, { enabled: true })
     const reopened = new Library(root)
     expect((await reopened.printedFingering(id, scan)).enabled).toBe(true)
     expect(count).toBe(1)
@@ -62,12 +62,74 @@ test('a printed fingering choice survives restart per piece without rewriting or
     ).rejects.toThrow()
     expect(await reopened.printedFingering(second.id, async () => [[]])).toEqual({
       enabled: false,
+      visible: true,
       pages: [[]],
     })
     await reopened.printedFingering(second.id, scan)
     expect(count).toBe(1)
     await reopened.remove(id)
     expect(await reopened.list()).toEqual([second])
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('skipping, scanning later and hiding original numbers are independent per piece', async () => {
+  await mkdir('.studio', { recursive: true })
+  const root = await mkdtemp(resolve('.studio/printed-test-'))
+  try {
+    const library = new Library(root)
+    const piece = { title: 'Etude', pages: [{ xml: '<score-partwise/>', image: 'page' }] }
+    const { id } = await library.save(piece, false)
+    const saved = await library.save(piece)
+    let calls = 0
+    const pages: PrintedDigit[][] = [[[84, 60, 5, 66, 8]]]
+    const scan = async () => {
+      calls++
+      return pages
+    }
+    const reopened = new Library(root)
+    expect((await reopened.printedFingering(id, scan)).pages).toBeNull()
+    expect(calls).toBe(0)
+    await expect(
+      reopened.printedFingering(
+        id,
+        async () => {
+          throw Error('failed')
+        },
+        'scan',
+      ),
+    ).rejects.toThrow()
+    expect((await reopened.printedFingering(id, scan)).pages).toBeNull()
+    expect(await reopened.printedFingering(id, scan, 'scan')).toEqual({
+      pages,
+      enabled: false,
+      visible: true,
+    })
+    await reopened.printedFingering(id, scan, { enabled: true })
+    await reopened.printedFingering(id, scan, { visible: false })
+    expect(await library.printedFingering(id, scan, 'scan')).toEqual({
+      pages,
+      enabled: true,
+      visible: false,
+    })
+    // An older cache has no visibility preference.
+    await writeFile(
+      join(root, 'Data/Library', saved.id, 'fingering.json'),
+      JSON.stringify({ pages, enabled: true }),
+    )
+    expect(await library.printedFingering(saved.id, scan)).toEqual({
+      pages,
+      enabled: true,
+      visible: true,
+    })
+    await expect(library.printedFingering(id, scan, { visible: 'no' } as never)).rejects.toThrow()
+    expect(await library.load(id)).toEqual(piece)
+    const xml = await library.save({ title: 'Written', pages: [{ xml: '<score-partwise/>' }] })
+    expect((await library.printedFingering(xml.id, scan)).visible).toBe(true)
+    await library.printedFingering(xml.id, scan, { visible: false })
+    expect((await reopened.printedFingering(xml.id, scan)).visible).toBe(false)
+    expect(calls).toBe(1)
   } finally {
     await rm(root, { recursive: true, force: true })
   }

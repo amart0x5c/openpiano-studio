@@ -7,6 +7,7 @@ import type {
   Piece,
   Journal,
   Exercise,
+  PrintedAction,
   PrintedDigit,
   PrintedFingering,
   ScorePage,
@@ -230,36 +231,59 @@ export class Library {
   async printedFingering(
     id: string,
     scan: (pages: ScorePage[]) => Promise<PrintedDigit[][]>,
-    enabled?: boolean,
+    action?: PrintedAction,
   ): Promise<PrintedFingering> {
-    if (!isId(id) || (enabled !== undefined && typeof enabled !== 'boolean'))
-      throw Error('Invalid fingering request')
+    if (!isId(id)) throw Error('Invalid fingering request')
     const folder = join(this.directory, 'Library', id)
     const path = join(folder, 'fingering.json')
     const read = async (): Promise<PrintedFingering> => {
       const data = JSON.parse(await readFile(path, 'utf8'))
-      if (typeof data?.enabled !== 'boolean' || !validDigits(data.pages))
+      if (
+        typeof data?.enabled !== 'boolean' ||
+        (data.visible !== undefined && typeof data.visible !== 'boolean') ||
+        (data.pages !== null && !validDigits(data.pages))
+      )
         throw Error('Invalid fingering data')
-      return data
+      // Entries from 0.6.1 only stored the choice for animated hands.
+      return { pages: data.pages, enabled: data.enabled, visible: data.visible ?? true }
     }
     const write = async (data: PrintedFingering) => {
       await writeFile(path + '.new', JSON.stringify(data), 'utf8')
       await rename(path + '.new', path)
       return data
     }
-    if (enabled !== undefined)
-      return this.enqueue(async () => write({ ...(await read()), enabled }))
+    if (action !== undefined && action !== 'scan') {
+      if (!action || typeof action !== 'object' || Object.keys(action).length !== 1)
+        throw Error('Invalid fingering change')
+      return this.enqueue(async () => {
+        const data = await read()
+        if ('enabled' in action && typeof action.enabled === 'boolean')
+          data.enabled = action.enabled
+        else if ('visible' in action && typeof action.visible === 'boolean')
+          data.visible = action.visible
+        else throw Error('Invalid fingering change')
+        return write(data)
+      })
+    }
     const root = this.directory
     await this.writes
-    if (existsSync(path)) return read()
+    if (existsSync(path)) {
+      const saved = await read()
+      if (saved.pages !== null || action !== 'scan') return saved
+    }
     if (this.directory !== root) throw Error('Workspace changed')
     const piece = await this.load(id)
-    const pages = await scan(piece.pages)
-    if (!validDigits(pages) || pages.length !== piece.pages.length)
+    const images = piece.pages.some((page) => page.image)
+    // MusicXML already has its own markings. Only their visibility needs saving.
+    const pages = images ? await scan(piece.pages) : []
+    if (!validDigits(pages) || (images && pages.length !== piece.pages.length))
       throw Error('Invalid OCR output')
     return this.enqueue(async () => {
-      if (existsSync(path)) return read()
-      return write({ pages, enabled: false })
+      if (existsSync(path)) {
+        const saved = await read()
+        return saved.pages === null ? write({ ...saved, pages }) : saved
+      }
+      return write({ pages, enabled: false, visible: true })
     })
   }
 
@@ -289,7 +313,7 @@ export class Library {
     return { ...JSON.parse(score), title: entry.title }
   }
 
-  async save(piece: Piece): Promise<Entry> {
+  async save(piece: Piece, scanFingering = true): Promise<Entry> {
     if (
       !piece.title?.trim() ||
       !piece.pages?.length ||
@@ -306,6 +330,10 @@ export class Library {
     const pending = folder + '.part'
     await mkdir(pending)
     await writeFile(join(pending, 'score.json'), JSON.stringify(piece))
+    if (scanFingering === false && piece.pages.some((page) => page.image)) {
+      const skipped: PrintedFingering = { pages: null, enabled: false, visible: true }
+      await writeFile(join(pending, 'fingering.json'), JSON.stringify(skipped))
+    }
     await writeFile(join(pending, 'entry.json'), JSON.stringify(entry))
     await rename(pending, folder)
     return entry

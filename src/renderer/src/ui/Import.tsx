@@ -31,6 +31,7 @@ export function Import({ t, available, open, close, dropped }: Props) {
   const [stage, setStage] = useState('')
   const [error, setError] = useState('')
   const [over, setOver] = useState(false)
+  const [scanFingering, setScanFingering] = useState(true)
   const [invalid, setInvalid] = useState('')
   const xml = !!pages[0]?.xml && !pages[0].image
 
@@ -109,7 +110,7 @@ export function Import({ t, available, open, close, dropped }: Props) {
       parsePiece(piece)
       setStage(t.save)
       failure = t.error
-      const entry = await window.studio.save(piece)
+      const entry = await window.studio.save(piece, scanFingering)
       if (!abort.current.signal.aborted) open(piece, entry.id)
     } catch {
       if (!abort.current.signal.aborted) {
@@ -180,7 +181,11 @@ export function Import({ t, available, open, close, dropped }: Props) {
                 <div>
                   {!xml && (
                     <>
-                      <button disabled={!!stage || i === 0} title={t.prev} onClick={() => move(i, -1)}>
+                      <button
+                        disabled={!!stage || i === 0}
+                        title={t.prev}
+                        onClick={() => move(i, -1)}
+                      >
                         <ArrowLeft />
                       </button>
                       <button
@@ -216,6 +221,20 @@ export function Import({ t, available, open, close, dropped }: Props) {
               </button>
             )}
           </div>
+          {!xml && (
+            <label className="scan-fingering">
+              <input
+                type="checkbox"
+                checked={scanFingering}
+                disabled={!!stage}
+                onChange={(e) => setScanFingering(e.target.checked)}
+              />
+              <span>
+                {t.fingering.recognize}
+                <small>{t.fingering.recognizeHint}</small>
+              </span>
+            </label>
+          )}
         </>
       )}
       {stage && (

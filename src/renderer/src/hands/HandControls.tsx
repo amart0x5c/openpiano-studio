@@ -35,7 +35,9 @@ export function HandControls({
   const text = t.fingering
   function sourceHint() {
     if (printed.scanning) return text.scan
-    if (printed.failed) return printed.available ? text.saveError : text.scanError
+    if (printed.failed) return text.scanError
+    if (printed.saveError) return text.saveError
+    if (printed.skipped) return text.skipped
     if (printed.written) return text.written
     if (!printed.available) return text.empty
     return printed.active ? text.fill : text.automatic
@@ -126,15 +128,15 @@ export function HandControls({
                 aria-describedby="printed-hint"
                 checked={printed.active || printed.written}
                 disabled={!printed.available || printed.saving}
-                onChange={(e) => void printed.change(e.target.checked)}
+                onChange={(e) => void printed.change({ enabled: e.target.checked })}
               />
             </label>
             <small id="printed-hint" role="status" aria-busy={printed.scanning}>
               {sourceHint()}
             </small>
-            {printed.failed && !printed.available && (
+            {(printed.skipped || printed.failed) && (
               <button className="chip" onClick={printed.retry}>
-                {text.retry}
+                {printed.skipped ? text.recognize : text.retry}
               </button>
             )}
           </div>

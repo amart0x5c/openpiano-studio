@@ -21,8 +21,10 @@ type Props = {
   view: View
   zoom: number
   setZoom: Dispatch<SetStateAction<number>>
+  hideWritten: boolean
   viewport: Viewport
   fingers?: ReadonlyMap<Note, number>
+  printed?: ReadonlyMap<Note, number>
   names: Lang | null
   t: Strings
   demo: boolean
@@ -97,6 +99,7 @@ type SurfaceProps = {
   markup?: string
   image?: string
   fingers?: ReadonlyMap<Note, number>
+  printed?: ReadonlyMap<Note, number>
   names: Lang | null
   lang: Lang
   t: Strings
@@ -108,6 +111,7 @@ const Surface = memo(function Surface({
   image,
   names,
   fingers,
+  printed,
   lang,
   t,
   score,
@@ -178,7 +182,7 @@ const Surface = memo(function Surface({
   }, [markup, notes, meta, score, t])
   useLayoutEffect(() => {
     const el = ref.current?.parentElement
-    if (!el || (!names && !fingers) || !hits.length) return
+    if (!el || (!names && !fingers && !printed) || !hits.length) return
     const place = () => packLabels(el)
     place()
     const resize = new ResizeObserver(place)
@@ -187,7 +191,7 @@ const Surface = memo(function Surface({
       if (el.isConnected) place()
     })
     return () => resize.disconnect()
-  }, [names, fingers, hits])
+  }, [names, fingers, printed, hits])
   // One label per chord and staff.
   const labels = useMemo(() => {
     const groups = new Map<string, Hit[]>()
@@ -247,10 +251,10 @@ const Surface = memo(function Surface({
           title={label(n, lang) + n.octave + ' · ' + t.bar + ' ' + n.bar}
         />
       ))}
-      {(names || fingers) &&
+      {(names || fingers || printed) &&
         !image &&
         labels.map((group) => {
-          if (!names && !group.some(({ n }) => fingers?.has(n))) return null
+          if (!names && !group.some(({ n }) => fingers?.has(n) || printed?.has(n))) return null
           const upper = group[0].n.staff === 1
           const top = (upper ? Math.min : Math.max)(...group.map((h) => h.labelY))
           const ordered = group.slice().sort((a, b) => b.n.midi - a.n.midi)
@@ -263,7 +267,11 @@ const Surface = memo(function Surface({
               {ordered.map(({ n }) => (
                 <span key={n.id}>
                   {names && label(n, names)}
-                  {fingers?.has(n) && <b className="note-finger">{fingers.get(n)}</b>}
+                  {printed?.has(n) ? (
+                    <b className="note-finger from-original">{printed.get(n)}</b>
+                  ) : (
+                    fingers?.has(n) && <b className="note-finger">{fingers.get(n)}</b>
+                  )}
                 </span>
               ))}
             </span>
@@ -614,6 +622,7 @@ function Panel({
                   notes={page.notes}
                   names={p.names}
                   fingers={p.fingers}
+                  printed={p.printed}
                   lang={lang}
                   t={t}
                 />
@@ -718,7 +727,11 @@ export function ScoreView(p: Props & { lang: Lang }) {
     }
   }
   return (
-    <section ref={root} className={'score-view ' + p.view}>
+    <section
+      ref={root}
+      className={'score-view ' + p.view}
+      data-hide-written={p.hideWritten || undefined}
+    >
       {(guide || region) && !p.chat && (
         <aside className="guide" role="status">
           <button title={p.t.close} onClick={clear}>

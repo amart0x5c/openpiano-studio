@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { PrintedFingering } from '../../../shared/studio'
+import type { PrintedAction, PrintedFingering } from '../../../shared/studio'
 import type { Score } from '../music/score'
 import { matchPrinted } from '../music/printed'
 
@@ -18,14 +18,15 @@ export function usePrinted(score: Score, id: string) {
   )
   const [data, setData] = useState<PrintedFingering>()
   const [failed, setFailed] = useState(false)
+  const [saveError, setSaveError] = useState(false)
   const [saving, setSaving] = useState(false)
   const [attempt, retry] = useState(0)
 
   useEffect(() => {
-    if (!eligible) return
+    if (!eligible && !written) return
     let live = true
     setFailed(false)
-    void window.studio.printedFingering(id).then(
+    void window.studio.printedFingering(id, attempt ? 'scan' : undefined).then(
       (value) => {
         if (live) setData(value)
       },
@@ -36,33 +37,45 @@ export function usePrinted(score: Score, id: string) {
     return () => {
       live = false
     }
-  }, [eligible, id, attempt])
+  }, [eligible, written, id, attempt])
 
-  const matches = useMemo(() => data && matchPrinted(score, data.pages), [score, data?.pages])
+  const pages = data?.pages
+  const matches = useMemo(
+    () => (pages && eligible ? matchPrinted(score, pages) : undefined),
+    [score, pages, eligible],
+  )
   const available = !!matches?.size
   const active = available && !!data?.enabled
-  async function change(enabled: boolean) {
-    if (!available || saving || !data) return
+  async function change(action: Exclude<PrintedAction, 'scan'>) {
+    if (saving || !data) return
     setSaving(true)
-    setFailed(false)
+    setSaveError(false)
     try {
-      await window.studio.printedFingering(id, enabled)
-      setData({ ...data, enabled })
+      await window.studio.printedFingering(id, action)
+      // Preserve page identity so a display change cannot invalidate the cached hand plan.
+      setData({ ...data, ...action })
     } catch {
-      setFailed(true)
+      setSaveError(true)
     } finally {
       setSaving(false)
     }
   }
   return {
-    matches: active ? matches : undefined,
+    matches: available ? matches : undefined,
+    visible: data?.visible ?? true,
+    skipped: pages === null,
+    saveError,
     active,
     available,
     saving,
     failed,
-    scanning: eligible && !data && !failed,
+    scanning: (eligible || written) && !data && !failed,
     written,
     change,
-    retry: () => retry((v) => v + 1),
+    retry: () => {
+      setData(undefined)
+      setFailed(false)
+      retry((v) => v + 1)
+    },
   }
 }

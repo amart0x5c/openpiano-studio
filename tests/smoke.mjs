@@ -355,6 +355,7 @@ try {
     const png = 'docs/research/piano.png'
     await find('input[type=file]').setInputFiles([png, existsSync(pdf) ? pdf : png])
     await find('.thumb:nth-of-type(2)').waitFor()
+    assert.ok(await find('.scan-fingering input').isChecked())
     await click('.thumb button:nth-child(2)')
     await capture('import')
     await click('dialog footer .primary')
@@ -379,6 +380,7 @@ try {
     await find('#printed-hint[aria-busy="false"]').waitFor({ timeout: 25000 })
     assert.equal(await find('.printed-option button').count(), 0)
     assert.ok(await find('[data-printed]').isDisabled())
+    assert.equal(await find('.fingering-toggle').count(), 0)
     await w.keyboard.press('Escape')
     await click('.controls .zoom + button')
     const panels = find('.paper-scroll')

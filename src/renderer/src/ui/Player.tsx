@@ -493,9 +493,19 @@ export function Player({
     score,
     showHands || (hints && prefs.noteFingers),
     side,
-    printed.matches,
+    printed.active ? printed.matches : undefined,
   )
   const fingers = prefs.noteFingers ? status.fingers : undefined
+  const showOriginal = hints && printed.visible
+  const scoreFingers = useMemo(() => {
+    if (!fingers || (!printed.written && !printed.active)) return fingers
+    // A number fixed by the source is never an automatic suggestion, even if hidden.
+    const automatic = new Map(fingers)
+    for (const note of automatic.keys()) {
+      if (note.finger || (printed.active && printed.matches?.has(note))) automatic.delete(note)
+    }
+    return automatic.size ? automatic : undefined
+  }, [fingers, printed.written, printed.active, printed.matches])
   // A single-note preview and "Hear together" show only the keys being auditioned.
   const handNotes = audition.length
     ? audition
@@ -587,6 +597,29 @@ export function Player({
           >
             Aa<span>{t.names}</span>
           </button>
+          {(view === 'score' || view === 'both') && (printed.available || printed.written) && (
+            <button
+              className="fingering-toggle"
+              title={
+                !hints
+                  ? t.fingering.disabled
+                  : showOriginal
+                    ? t.fingering.hideOriginal
+                    : t.fingering.showOriginal
+              }
+              aria-label={t.fingering.label}
+              aria-pressed={showOriginal}
+              disabled={!hints || printed.saving || printed.scanning || printed.failed}
+              onClick={() => void printed.change({ visible: !printed.visible })}
+            >
+              123<span>{t.fingering.label}</span>
+            </button>
+          )}
+          {printed.saveError && (
+            <small className="fingering-error" role="alert">
+              {t.fingering.saveError}
+            </small>
+          )}
           <i />
           <button title={t.zoomOut} disabled={zoom <= 60} onClick={() => setZoom(zoom - 10)}>
             <Minus />
@@ -650,7 +683,9 @@ export function Player({
         }
         active={highlight}
         bpm={playbackBpm}
-        fingers={fingers}
+        fingers={scoreFingers}
+        printed={showOriginal ? printed.matches : undefined}
+        hideWritten={!showOriginal}
         viewport={viewport}
         setZoom={setZoom}
         {...{ score, zoom, view, lang, playing, selected, signs, currentRests, t, demo }}

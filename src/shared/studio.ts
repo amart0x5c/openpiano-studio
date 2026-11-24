@@ -8,7 +8,13 @@ export type PrintedDigit = [
   staffTop: number,
   staffSpace: number,
 ]
-export type PrintedFingering = { pages: PrintedDigit[][]; enabled: boolean }
+export type PrintedFingering = {
+  // null means the learner skipped scanning. Empty page results are final.
+  pages: PrintedDigit[][] | null
+  enabled: boolean
+  visible: boolean
+}
+export type PrintedAction = 'scan' | { enabled: boolean } | { visible: boolean }
 export type ScorePage = { xml: string; image?: string }
 export type Piece = { title: string; pages: ScorePage[] }
 export type Entry = { id: string; title: string; date: number; pageCount: number }
@@ -42,7 +48,7 @@ export type FingeringKey = [
 ]
 
 export interface Studio {
-  printedFingering(id: string, enabled?: boolean): Promise<PrintedFingering>
+  printedFingering(id: string, action?: PrintedAction): Promise<PrintedFingering>
   fingering(keys: FingeringKey[]): Promise<number[]>
   provider(
     action: ProviderAction,
@@ -64,7 +70,7 @@ export interface Studio {
   renamePiece(id: string, title: string): Promise<Entry>
   removePiece(id: string): Promise<Journal>
   load(id: string): Promise<Piece>
-  save(piece: Piece): Promise<Entry>
+  save(piece: Piece, scanFingering?: boolean): Promise<Entry>
   recognize(image: string): Promise<string>
   cancel(): Promise<void>
   openFolder(which: 'workspace' | 'engine' | 'fingering' | 'root'): Promise<void>
