@@ -4,6 +4,7 @@ import { useState, useEffect, useContext, useRef, useMemo } from 'react'
 import { Send, X, RotateCcw, ScanEye, MessageCircle, Square, Settings2 } from 'lucide-react'
 import { Setup, useModels } from './Models'
 import { Reply } from './Reply'
+import { SignDetails } from './SignDetails'
 import { context, excerpt, tieGuide } from '../music/context'
 import type { Score } from '../music/score'
 import { selectionLabel, type Topic, type Region } from '../music/signs'
@@ -322,10 +323,7 @@ export function Assistant({
           <>
             {scope?.sign && (!tie || scope.sign.kind !== 'tie') && (
               <div className="gloss">
-                <strong>
-                  {scope.sign.title} · {t.bar} {scope.sign.bar}
-                </strong>
-                <p>{scope.sign.description}</p>
+                <SignDetails sign={scope.sign} t={t} />
               </div>
             )}
             {tie && (

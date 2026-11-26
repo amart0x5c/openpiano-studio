@@ -1,5 +1,7 @@
 import type { Note, Rest, Score } from './score'
-import type { Strings } from '../i18n'
+import { label, type Lang, type Strings } from '../i18n'
+
+type FingerSource = 'automatic' | 'scan' | 'musicxml'
 
 export type Sign = {
   kind: string
@@ -7,6 +9,7 @@ export type Sign = {
   title: string
   description: string
   bar: number
+  fingering?: { number: number; source: FingerSource; hand?: 'left' | 'right' }
   rest?: Rest
   at?: number
   staff?: number
@@ -15,6 +18,35 @@ export type Sign = {
 }
 export type Region = { page: number; x: number; y: number; w: number; h: number }
 export type Topic = { sign?: Sign; signs?: Sign[]; region?: Region; notes: Note[] }
+
+export function fingerSign(
+  note: Note,
+  number: number,
+  source: FingerSource,
+  lang: Lang,
+  t: Strings,
+): Sign {
+  const text = t.fingering
+  // The automatic plan assigns a hand by staff. A printed digit alone
+  // doesn't establish which hand the editor intended.
+  const hand = source === 'automatic' ? (note.staff === 1 ? 'right' : 'left') : undefined
+  const action = (note.tieStop ? text.holdWith : text.playWith)
+    .replace('{pitch}', label(note, lang) + note.octave)
+    .replace('{finger}', text.usingFinger[number - 1])
+    .replace('{hand}', hand ? text[hand] : '')
+  return {
+    kind: 'fingering',
+    code: 'finger' + number,
+    id: `finger-${source}-${note.id}-${number}`,
+    ids: [note.id],
+    at: note.start,
+    staff: note.staff,
+    bar: note.bar,
+    title: text.label + ' · ' + number + ' — ' + text.fingerNames[number - 1],
+    description: action + ' ' + text.numbering,
+    fingering: { number, source, hand },
+  }
+}
 
 export function isRest(s: Sign) {
   return s.kind === 'rest' || s.kind === 'mRest'
@@ -71,7 +103,7 @@ const italian = [
   'fortississimo',
 ]
 const kinds =
-  'clef meterSig keySig accid rest mRest tie slur tempo dynam hairpin pedal barLine artic fermata dots tupletNum ending trill arpeg'.split(
+  'clef meterSig keySig accid rest mRest tie slur tempo dynam hairpin pedal barLine artic fermata dots tupletNum ending trill arpeg fing'.split(
     ' ',
   )
 const idOf = (e: Element | null) => e?.getAttribute('xml:id') || ''
@@ -89,6 +121,7 @@ export function describeMarks(
   score: Score,
   mei: Map<string, Element>,
   t: Strings,
+  lang: Lang,
 ) {
   const notes = new Map(score.notes.map((n) => [n.id, n]))
   const restById = new Map(score.rests.map((r) => [r.id, r]))
@@ -124,6 +157,13 @@ export function describeMarks(
     const first = ref(
       attr('startid').slice(1) || parent?.id || item.querySelector('.note')?.id || '',
     )
+    if (kind === 'fing') {
+      const digit = meta?.textContent?.trim() ?? ''
+      if (first.length === 1 && /^[1-5]$/.test(digit)) {
+        result.push({ item, sign: fingerSign(first[0], Number(digit), 'musicxml', lang, t) })
+      }
+      continue
+    }
     const last = ref(attr('endid').slice(1))
     let at = rest?.start ?? first[0]?.start
     let related = first

@@ -188,6 +188,15 @@ input[type='range']::-webkit-slider-thumb {
     1px 5px 4px #16173250;
   border-radius: 0 0 4px 4px;
 }
+.key.related::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 3px #e58a19;
+  background: #ffbc4759;
+  pointer-events: none;
+}
 .key:hover {
   filter: brightness(0.94);
 }

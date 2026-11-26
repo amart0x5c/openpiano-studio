@@ -4,7 +4,7 @@ import { languages } from '../src/renderer/src/i18n'
 import { context } from '../src/renderer/src/music/context'
 import { makeCursor } from '../src/renderer/src/music/cursor'
 import { parsePiece, selectionSpan, type Rest } from '../src/renderer/src/music/score'
-import { selectionLabel, type Sign } from '../src/renderer/src/music/signs'
+import { fingerSign, selectionLabel, type Sign } from '../src/renderer/src/music/signs'
 
 const xml = `<score-partwise><part><measure>
 <attributes><divisions>2</divisions><time><beats>2</beats><beat-type>4</beat-type></time></attributes>
@@ -85,4 +85,36 @@ test('a long selection retains counts and a sample of each selected category wit
     expect.objectContaining({ rest: 'Rest' }),
   )
   expect(data.selectedTimeline).toContainEqual(expect.objectContaining({ pitch: 'B2' }))
+})
+
+test('finger guides identify all five fingers and keep the note naming language independent', () => {
+  const names = ['thumb', 'index finger', 'middle finger', 'ring finger', 'little finger']
+  for (const [index, name] of names.entries()) {
+    const mark = fingerSign(note, index + 1, 'automatic', 'en', languages.en)
+    expect(mark.title).toContain(name)
+    expect(mark.description).toContain('B2')
+    expect(mark.fingering?.hand).toBe('left')
+    expect(mark.ids).toEqual([note.id])
+  }
+  const written = fingerSign(note, 3, 'musicxml', 'en', languages.uk)
+  expect(written.description).toContain('B2')
+  expect(written.description).toContain(languages.uk.fingering.usingFinger[2])
+  expect(written.fingering?.hand).toBeUndefined()
+  const tied = fingerSign({ ...note, tieStop: true }, 4, 'automatic', 'en', languages.en)
+  expect(tied.description).toContain('without striking the key again')
+})
+
+test('chat distinguishes recognized numbers from generated suggestions, including marks-only selections', () => {
+  const scan = fingerSign(note, 3, 'scan', 'en', languages.en)
+  const automatic = fingerSign(note, 3, 'automatic', 'en', languages.en)
+  expect(scan.id).not.toBe(automatic.id)
+  const clicked = JSON.parse(context('Test', score, { sign: scan, notes: [note] }, 'en'))
+  expect(clicked.sign.fingering).toEqual({ source: 'scan', number: 3 })
+  expect(clicked.detail[0].pitch).toBe('B2')
+  const framed = JSON.parse(context('Test', score, { signs: [automatic], notes: [] }, 'en'))
+  expect(framed.detail).toEqual([])
+  expect(framed.selectedMarks[0]).toMatchObject({
+    fingering: { source: 'automatic', number: 3, hand: 'left' },
+    relatedNotes: [{ pitch: 'B2', selected: false }],
+  })
 })

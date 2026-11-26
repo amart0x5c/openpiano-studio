@@ -3,6 +3,7 @@ import type { ReactNode, Dispatch, SetStateAction, PointerEvent } from 'react'
 import type { Viewport } from './session'
 import { describeMarks, readSigns, type Region, type Sign } from '../music/signs'
 import { Assistant } from './Assistant'
+import { SignDetails } from './SignDetails'
 import type { Review } from './useReview'
 import { X, MessageCircle } from 'lucide-react'
 import DOMPurify from 'dompurify'
@@ -22,9 +23,10 @@ type Props = {
   zoom: number
   setZoom: Dispatch<SetStateAction<number>>
   hideWritten: boolean
+  guide?: Sign
+  setGuide: (guide: Sign | undefined) => void
   viewport: Viewport
-  fingers?: ReadonlyMap<Note, number>
-  printed?: ReadonlyMap<Note, number>
+  fingers?: ReadonlyMap<string, Sign>
   names: Lang | null
   t: Strings
   demo: boolean
@@ -59,7 +61,11 @@ type Marking = { sign: Sign; x: number; y: number; width: number; height: number
 function packLabels(el: HTMLElement) {
   const labels = Array.from(el.querySelectorAll<HTMLElement>('.note-label'))
   const rects = labels.map((label) => label.getBoundingClientRect())
-  const occupied: { left: number; right: number; top: number; bottom: number }[] = []
+  // Engraved fingerings can sit outside the staff, in the same lane as note names.
+  const occupied: { left: number; right: number; top: number; bottom: number }[] = Array.from(
+    el.querySelectorAll('.symbol[data-kind="fingering"], .symbol[data-kind="fermata"]'),
+    (mark) => mark.getBoundingClientRect(),
+  )
   const targets = labels.map((label, i) => {
     const r = rects[i]
     const dir = label.classList.contains('above') ? -1 : 1
@@ -96,10 +102,10 @@ type SurfaceProps = {
   score: Score
   meta?: Map<string, Element>
   onSign: (sign: Sign) => void
+  hideWritten?: boolean
   markup?: string
   image?: string
-  fingers?: ReadonlyMap<Note, number>
-  printed?: ReadonlyMap<Note, number>
+  fingers?: ReadonlyMap<string, Sign>
   names: Lang | null
   lang: Lang
   t: Strings
@@ -111,7 +117,7 @@ const Surface = memo(function Surface({
   image,
   names,
   fingers,
-  printed,
+  hideWritten,
   lang,
   t,
   score,
@@ -120,11 +126,15 @@ const Surface = memo(function Surface({
 }: SurfaceProps) {
   const paper = useRef<HTMLDivElement>(null)
   const ref = useRef<HTMLDivElement>(null)
-  const [symbols, setSymbols] = useState<Marking[]>([])
+  const [marks, setSymbols] = useState<Marking[]>([])
+  const symbols = useMemo(
+    () => (hideWritten ? marks.filter((m) => !m.sign.fingering) : marks),
+    [marks, hideWritten],
+  )
   const [hits, setHits] = useState<Hit[]>([])
   useLayoutEffect(() => {
     return register(paper.current!, hits, symbols)
-  }, [register, hits, symbols])
+  }, [register, hits, symbols, fingers])
   useLayoutEffect(() => {
     const el = ref.current!
     if (!markup) return
@@ -132,7 +142,7 @@ const Surface = memo(function Surface({
     const parent = el.getBoundingClientRect()
     if (!parent.width) return
     const signs: Marking[] = []
-    for (const { item, sign } of describeMarks(el, score, meta!, t)) {
+    for (const { item, sign } of describeMarks(el, score, meta!, t, lang)) {
       const r = item.getBoundingClientRect()
       if (!r.width || (!r.height && sign.kind !== 'beam')) continue
       signs.push({
@@ -179,10 +189,10 @@ const Surface = memo(function Surface({
       })
     }
     setHits(points)
-  }, [markup, notes, meta, score, t])
+  }, [markup, notes, meta, score, t, lang])
   useLayoutEffect(() => {
     const el = ref.current?.parentElement
-    if (!el || (!names && !fingers && !printed) || !hits.length) return
+    if (!el || (!names && !fingers) || !hits.length) return
     const place = () => packLabels(el)
     place()
     const resize = new ResizeObserver(place)
@@ -191,7 +201,7 @@ const Surface = memo(function Surface({
       if (el.isConnected) place()
     })
     return () => resize.disconnect()
-  }, [names, fingers, printed, hits])
+  }, [names, fingers, hits, hideWritten])
   // One label per chord and staff.
   const labels = useMemo(() => {
     const groups = new Map<string, Hit[]>()
@@ -251,10 +261,10 @@ const Surface = memo(function Surface({
           title={label(n, lang) + n.octave + ' · ' + t.bar + ' ' + n.bar}
         />
       ))}
-      {(names || fingers || printed) &&
+      {(names || fingers) &&
         !image &&
         labels.map((group) => {
-          if (!names && !group.some(({ n }) => fingers?.has(n) || printed?.has(n))) return null
+          if (!names && !group.some(({ n }) => fingers?.has(n.id))) return null
           const upper = group[0].n.staff === 1
           const top = (upper ? Math.min : Math.max)(...group.map((h) => h.labelY))
           const ordered = group.slice().sort((a, b) => b.n.midi - a.n.midi)
@@ -264,16 +274,31 @@ const Surface = memo(function Surface({
               className={'note-label ' + (upper ? 'above' : 'below')}
               style={{ left: group[0].x + '%', top: top + '%' }}
             >
-              {ordered.map(({ n }) => (
-                <span key={n.id}>
-                  {names && label(n, names)}
-                  {printed?.has(n) ? (
-                    <b className="note-finger from-original">{printed.get(n)}</b>
-                  ) : (
-                    fingers?.has(n) && <b className="note-finger">{fingers.get(n)}</b>
-                  )}
-                </span>
-              ))}
+              {ordered.map(({ n }) => {
+                const sign = fingers?.get(n.id)
+                return (
+                  <span key={n.id}>
+                    {names && label(n, names)}
+                    {sign?.fingering && (
+                      <button
+                        type="button"
+                        className={
+                          'note-finger' + (sign.fingering.source === 'scan' ? ' from-original' : '')
+                        }
+                        data-kind={sign.kind}
+                        data-code={sign.code}
+                        data-mark={sign.id}
+                        data-note={n.id}
+                        title={sign.title}
+                        aria-label={sign.title + ' · ' + label(n, lang) + n.octave}
+                        onClick={() => onSign(sign)}
+                      >
+                        {sign.fingering.number}
+                      </button>
+                    )}
+                  </span>
+                )
+              })}
             </span>
           )
         })}
@@ -476,7 +501,8 @@ function Panel({
       return
     }
     if (e.button !== 0) return
-    const symbol = (e.target as Element).closest<HTMLButtonElement>('.symbol') ?? undefined
+    const symbol =
+      (e.target as Element).closest<HTMLButtonElement>('button[data-mark]') ?? undefined
     const id = (e.target as HTMLElement).closest<HTMLElement>('.hit')?.dataset.id
     e.currentTarget.setPointerCapture(e.pointerId)
     const image = original
@@ -553,6 +579,21 @@ function Panel({
       for (const h of hits) if (inside(h)) chosen.push(h.n)
       if (!original) {
         for (const m of symbols) if (inside(m)) picked.set(m.sign.id, m.sign)
+        // Labels can move between rows after zoom or font loading. Read their
+        // final centres only on release, never during scrolling or dragging.
+        if (p.fingers)
+          for (const button of paper.querySelectorAll<HTMLElement>('.note-finger')) {
+            const rect = button.getBoundingClientRect()
+            if (
+              !inside({
+                x: ((rect.left + rect.width / 2 - r.left) / r.width) * 100,
+                y: ((rect.top + rect.height / 2 - r.top) / r.height) * 100,
+              })
+            )
+              continue
+            const sign = p.fingers.get(button.dataset.note!)
+            if (sign) picked.set(sign.id, sign)
+          }
       }
       if (d.image && (right - x) * r.width > 5 && (bottom - y) * r.height > 5) {
         const page = Number(paper.closest<HTMLElement>('.page')!.dataset.page)
@@ -622,7 +663,7 @@ function Panel({
                   notes={page.notes}
                   names={p.names}
                   fingers={p.fingers}
-                  printed={p.printed}
+                  hideWritten={p.hideWritten}
                   lang={lang}
                   t={t}
                 />
@@ -637,7 +678,7 @@ function Panel({
 }
 
 export function ScoreView(p: Props & { lang: Lang }) {
-  const [guide, setGuide] = useState<Sign>()
+  const { guide, setGuide } = p
   const [region, setRegion] = useState<Region>()
   const root = useRef<HTMLElement>(null)
   function clear() {
@@ -663,7 +704,7 @@ export function ScoreView(p: Props & { lang: Lang }) {
       p.onPick(notes, extend, signs)
     },
   }
-  useEffect(clear, [p.view, p.score, p.t])
+  useEffect(clear, [p.view, p.score, p.t, p.lang])
   useEffect(() => {
     function escape(e: KeyboardEvent) {
       if (e.key === 'Escape') clear()
@@ -737,13 +778,17 @@ export function ScoreView(p: Props & { lang: Lang }) {
           <button title={p.t.close} onClick={clear}>
             <X />
           </button>
-          <strong>{guide?.title ?? p.t.signs.area}</strong>
-          <small>
-            {guide
-              ? ' · ' + p.t.bar + ' ' + guide.bar
-              : ' · ' + p.t.page + ' ' + ((region?.page ?? 0) + 1)}
-          </small>
-          {guide && <p>{guide.description}</p>}
+          {guide ? (
+            <SignDetails sign={guide} t={p.t} />
+          ) : (
+            <>
+              <strong>{p.t.signs.area}</strong>
+              <small>
+                {' '}
+                · {p.t.page} {(region?.page ?? 0) + 1}
+              </small>
+            </>
+          )}
           <button className="ask-sign" onClick={() => p.onChat(true)}>
             <MessageCircle />
             {p.t.signs.ask}

@@ -8,6 +8,7 @@ import { languages, type Lang } from '../i18n'
 type Props = {
   hands?: React.ReactNode
   active: Note[]
+  guideKey?: number
   lang: Lang
   layout: Layout
   instrument: ReturnType<typeof useInstrument>
@@ -15,7 +16,17 @@ type Props = {
   matched?: number[]
   wrong?: number
 }
-export function Keyboard({ hands, active, lang, layout, instrument, letters, matched, wrong }: Props) {
+export function Keyboard({
+  hands,
+  active,
+  guideKey,
+  lang,
+  layout,
+  instrument,
+  letters,
+  matched,
+  wrong,
+}: Props) {
   const { held, sustained } = useMidi().frame
   const { down, press, release, base } = instrument
   const sounding = new Map(active.map((n) => [n.midi, n.staff]))
@@ -34,6 +45,7 @@ export function Keyboard({ hands, active, lang, layout, instrument, letters, mat
                 'key',
                 black ? 'black' : 'white',
                 hand ? 'active hand' + hand : '',
+                guideKey === key ? 'related' : '',
                 pressed ? 'pressed' : '',
                 held.has(key) ? 'midi-held' : sustained.has(key) ? 'midi-sustained' : '',
                 matched?.includes(key) ? 'matched' : '',

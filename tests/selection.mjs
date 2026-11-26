@@ -31,8 +31,8 @@ try {
   <part id="P1">
     <measure number="1">
       <attributes><divisions>2</divisions><time><beats>2</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
-      <note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><type>eighth</type></note>
-      <note><chord/><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><type>eighth</type></note>
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><type>eighth</type><notations><technical><fingering placement="above">1</fingering></technical></notations></note>
+      <note><chord/><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><type>eighth</type><notations><technical><fingering placement="above">3</fingering></technical></notations></note>
       <note><rest/><duration>1</duration><type>eighth</type></note>
       <note><rest/><duration>2</duration><type>quarter</type></note>
     </measure>
@@ -64,7 +64,32 @@ try {
     },
     { ...state, active: 'gemma', autoReview: false },
   )
-  await find('.assistant-toggle').click()
+  const upper = find('[data-kind=fingering][data-code=finger3]')
+  await upper.waitFor()
+  await w.evaluate(() => document.fonts.ready.then(() => true))
+  assert.ok(
+    await upper.evaluate((el) => {
+      const digit = el.getBoundingClientRect()
+      return Array.from(document.querySelectorAll('.note-label')).every((label) => {
+        const r = label.getBoundingClientRect()
+        return (
+          r.right <= digit.left ||
+          r.left >= digit.right ||
+          r.top >= digit.bottom ||
+          r.bottom <= digit.top
+        )
+      })
+    }),
+  )
+  await upper.click()
+  await find('.guide').waitFor()
+  assert.equal(await find('.hit.related').count(), 1)
+  assert.equal(await find('.hit.related').getAttribute('data-id'), 'op-0-2')
+  assert.equal(await find('.key.related').getAttribute('data-midi'), '67')
+  assert.equal(await find('.key.active').count(), 0)
+  assert.match(await find('.guide').innerText(), /MusicXML/)
+  if (process.argv.includes('--capture')) await w.screenshot({ path: '.studio/written-finger.png' })
+  await find('.ask-sign').click()
   await find('.assistant textarea').waitFor()
   await w.evaluate(() => document.fonts.ready.then(() => true))
   async function frame(selector, fromCentre = false) {
@@ -74,11 +99,17 @@ try {
         y = r.map((b) => b.y + b.height / 2)
       return { x: Math.min(...x), y: Math.min(...y), right: Math.max(...x), bottom: Math.max(...y) }
     })
-    const pad = fromCentre ? 0 : 8
+    // Start inside small marks but leave the centre clear of pixel rounding.
+    const pad = fromCentre ? 1.5 : 8
     await w.mouse.move(area.x - pad, area.y - pad)
     await w.mouse.down()
     await w.mouse.move(area.right + 8, area.bottom + 8, { steps: 7 })
     await w.mouse.up()
+    await find(selector)
+      .first()
+      .evaluate((el) => {
+        if (!el.classList.contains('selected')) throw Error('Rectangle missed ' + el.dataset.mark)
+      })
   }
   async function ask() {
     await find('.assistant textarea').fill('Explain this selection.')
@@ -89,6 +120,32 @@ try {
     assert.equal(q.history, 0)
     return q
   }
+  const single = await ask()
+  assert.deepEqual(single.sign.fingering, { number: 3, source: 'musicxml' })
+  assert.equal(single.detail.length, 1)
+  assert.equal(single.detail[0].pitch, 'Соль4')
+  await frame('[data-kind=fingering]')
+  const fingering = await ask()
+  assert.deepEqual(fingering.selectedCounts, { notes: 0, rests: 0, marks: 2 })
+  assert.deepEqual(
+    fingering.selectedMarks.map((m) => [m.fingering.number, m.relatedNotes[0].pitch]).sort(),
+    [
+      [1, 'Ре4'],
+      [3, 'Соль4'],
+    ],
+  )
+  assert.equal(await find('.key.related').count(), 0)
+  assert.equal(await find('.symbol.selected').count(), 2)
+  await frame('[data-kind=fingering],.hit[data-id="op-0-2"]')
+  const linked = await ask()
+  assert.equal(
+    linked.selectedMarks.find((m) => m.fingering?.number === 3).relatedNotes[0].selected,
+    true,
+  )
+  await find('.fingering-toggle').click()
+  await upper.waitFor({ state: 'detached' })
+  assert.equal(await find('.symbol.selected').count(), 0)
+  assert.ok((await find('.hit.selected').count()) > 0)
   const chord = '.hit[data-id="op-0-1"],.hit[data-id="op-0-2"]'
   const rests = '[data-kind=rest]'
   await frame(chord + ',' + rests)

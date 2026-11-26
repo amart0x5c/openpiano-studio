@@ -42,7 +42,7 @@ import type { Mode } from '../main'
 import type { Piece, Exercise, StaffChoice } from '../../../shared/studio'
 import { label, type Strings, type Lang } from '../i18n'
 import { selectionSpan, parsePiece, type Note } from '../music/score'
-import { selectionLabel, type Sign } from '../music/signs'
+import { fingerSign, selectionLabel, type Sign } from '../music/signs'
 import { perform, previewNotes } from '../music/sound'
 import { Keyboard } from './Keyboard'
 import { ScoreView, type View } from './ScoreView'
@@ -94,6 +94,7 @@ export function Player({
   onError,
 }: Props) {
   const [chat, onChat] = useState(false)
+  const [guide, setGuide] = useState<Sign>()
   const review = useReview(piece, pieceId, t, paused)
   const score = useMemo(() => {
     const s = parsePiece(review.corrected)
@@ -443,6 +444,7 @@ export function Player({
         return
       if (e.target instanceof HTMLInputElement && e.target.type !== 'range') return
       if (e.code === 'Space') {
+        if (e.target instanceof HTMLElement && e.target.matches('[data-kind="fingering"]')) return
         e.preventDefault()
         if (!e.repeat) start()
       }
@@ -498,14 +500,38 @@ export function Player({
   const fingers = prefs.noteFingers ? status.fingers : undefined
   const showOriginal = hints && printed.visible
   const scoreFingers = useMemo(() => {
-    if (!fingers || (!printed.written && !printed.active)) return fingers
-    // A number fixed by the source is never an automatic suggestion, even if hidden.
-    const automatic = new Map(fingers)
-    for (const note of automatic.keys()) {
-      if (note.finger || (printed.active && printed.matches?.has(note))) automatic.delete(note)
+    const marks = new Map<string, Sign>()
+    // Fixed digits stay hidden when the original numbers are off. They are
+    // never re-labelled as suggestions from the automatic hand plan.
+    if (fingers)
+      for (const [note, number] of fingers) {
+        if (note.finger || ((printed.active || showOriginal) && printed.matches?.has(note)))
+          continue
+        marks.set(note.id, fingerSign(note, number, 'automatic', lang, t))
+      }
+    if (showOriginal && printed.matches)
+      for (const [note, number] of printed.matches) {
+        marks.set(note.id, fingerSign(note, number, 'scan', lang, t))
+      }
+    return marks.size ? marks : undefined
+  }, [fingers, printed.active, printed.matches, showOriginal, lang, t])
+  const guideKey = useMemo(
+    () => (guide?.fingering ? score.notes.find((n) => n.id === guide.ids[0])?.midi : undefined),
+    [score, guide],
+  )
+  useEffect(() => {
+    // A toggle can hide a digit or replace it with a different suggestion.
+    // Keep the rest of a mixed selection intact.
+    const visible = (s: Sign) => {
+      if (!s.fingering) return true
+      if (view !== 'score' && view !== 'both') return false
+      if (s.fingering.source === 'musicxml') return showOriginal
+      return scoreFingers?.get(s.ids[0])?.id === s.id
     }
-    return automatic.size ? automatic : undefined
-  }, [fingers, printed.written, printed.active, printed.matches])
+    if (guide && !visible(guide)) setGuide(undefined)
+    if (signs.some((s) => !visible(s)))
+      setSelection({ notes: selected, signs: signs.filter(visible) })
+  }, [guide, signs, selected, scoreFingers, showOriginal, view])
   // A single-note preview and "Hear together" show only the keys being auditioned.
   const handNotes = audition.length
     ? audition
@@ -534,6 +560,7 @@ export function Player({
         )
       }
       active={suggested}
+      guideKey={guideKey}
       lang={lang}
       instrument={instrument}
       layout={layout}
@@ -684,7 +711,8 @@ export function Player({
         active={highlight}
         bpm={playbackBpm}
         fingers={scoreFingers}
-        printed={showOriginal ? printed.matches : undefined}
+        guide={guide}
+        setGuide={setGuide}
         hideWritten={!showOriginal}
         viewport={viewport}
         setZoom={setZoom}

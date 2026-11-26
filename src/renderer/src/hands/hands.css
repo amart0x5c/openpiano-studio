@@ -215,6 +215,12 @@
   margin-left: 0.25em;
 }
 .note-finger {
+  pointer-events: auto;
+  cursor: help;
+  min-height: 0;
+  padding: 0;
+  font-weight: bold;
+  color: inherit;
   display: inline-block;
   line-height: 1.24;
   text-align: center;
@@ -230,6 +236,26 @@
 .note-finger.from-original {
   background: transparent;
   color: #000;
+}
+.note-finger:not(.from-original):enabled:hover {
+  color: inherit;
+}
+.finger-source {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.note-finger:enabled:hover,
+.note-finger:focus-visible {
+  box-shadow: 0 0 0 2px #7867e475;
+}
+.note-finger.selected {
+  box-shadow: 0 0 0 2px var(--purple);
+}
+.note-finger.related {
+  box-shadow: 0 0 0 2px #d67a14;
+  background: #ffbc474f;
 }
 .engraving .fing {
   color: #000;
