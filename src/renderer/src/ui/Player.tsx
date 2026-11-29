@@ -8,6 +8,7 @@ import { useInstrument } from './useInstrument'
 import { keyLayout } from '../music/keyboard'
 import { FallingNotes } from './FallingNotes'
 import { MidiBadge, useMidi } from './Midi'
+import { MicrophoneButton } from './Microphone'
 import { useSession, type LastSession } from './session'
 import { useReview } from './useReview'
 import { MessageCircle } from 'lucide-react'
@@ -214,7 +215,10 @@ export function Player({
     if (paused) cancelPreview()
     return () => stopPreview.current?.()
   }, [paused])
+  const midi = useMidi()
+  const listening = !!midi.mic.meter
   const practice = usePractice({
+    listening,
     score,
     notes,
     range: training ? range : null,
@@ -238,15 +242,14 @@ export function Player({
     },
   })
   const instrument = useInstrument(!paused, training && prefs.computerKeys, practice.press)
-  const midi = useMidi()
   const layout = useMemo(
     () =>
       keyLayout(
         Math.min(min, instrument.base ?? min),
         Math.max(max, (instrument.base ?? 0) + 12),
-        !!midi.active,
+        !!midi.active || listening,
       ),
-    [min, max, instrument.base, midi.active],
+    [min, max, instrument.base, midi.active, listening],
   )
   const showPosition = !training && !performing && prefs.showHands && keys && !hasSelection
   const active = audition.length
@@ -360,7 +363,7 @@ export function Player({
       freeze()
       return
     }
-    if (!playable) return
+    if (!playable || (training && midi.mic.enabled && !listening)) return
     if (!range && hasSelection) clearSelection()
     const begin = range?.start ?? 0
     if (
@@ -372,6 +375,12 @@ export function Player({
     setPlaying(true)
     setPositioned(true)
   }
+  // Do not count misses after the microphone stops or disconnects.
+  const wasListening = useRef(listening)
+  useEffect(() => {
+    if (wasListening.current && !listening && training && playing) freeze()
+    wasListening.current = listening
+  }, [listening, training, playing])
   const lastMode = useRef(mode)
   useEffect(() => {
     if (lastMode.current === mode) return
@@ -725,6 +734,7 @@ export function Player({
         onPick={pick}
       />
       <div className="context">
+        {midi.acoustic && <MicrophoneButton mic={midi.mic} t={t} />}
         {!playable ? (
           <span className="unavailable">{t.noStaff}</span>
         ) : training ? (
@@ -819,7 +829,7 @@ export function Player({
           <button
             title={playing ? t.pause : training ? t.coach.begin : t.play}
             className="play"
-            disabled={!playable}
+            disabled={!playable || (training && !playing && midi.mic.enabled && !listening)}
             onClick={start}
           >
             {playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}

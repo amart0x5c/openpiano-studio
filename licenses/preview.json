@@ -1,7 +1,12 @@
 {
   "scope": "Local preview only",
-  "npmLock": "07e8cce48d29ba9f9438b626078d53a9771da25a3ca71880120a581bb6567c09",
+  "npmLock": "91e9848028ddb8ae763b73f61095878b7aa0c2fa7980803a41423e940404b334",
   "godotHands": "76b4c1fa6a1ef723ca3802674765202d265909d831ccba06ebd407726f2753ce",
+  "microphone": {
+    "models/piano.bin": "d29cb6a8c4a75e341727cf182a156775050790c14c6e8e176f3d659ae570ed2a",
+    "engine/incport.wasm": "d25698fceecd80fe2f5c09b11b645b75a7c66e71b50e19ee88d808933458312e",
+    "engine/worklet.js": "5fe6d4913a9a73545cda7ccaa5ddc6d0b2f19a913b83948f532b8c8def57cadb"
+  },
   "fingering": {
     "fingering_transformer_left.onnx": "246f2fed013c27ca8c32ce9d070002afcc49da4f1dfb0c43e09a4a3f9f2fb86e",
     "fingering_transformer_right.onnx": "f931288302b87f5eec1c8af29a570ee0213a272a13eeb590991a285e1f1b67eb"
@@ -14,6 +19,10 @@
     "@fontsource-variable/source-serif-4": [
       "5.3.2",
       "OFL-1.1"
+    ],
+    "@markusstrasser/pitchplease": [
+      "3.2.0",
+      "MIT"
     ],
     "@types/node": [
       "26.6.12",

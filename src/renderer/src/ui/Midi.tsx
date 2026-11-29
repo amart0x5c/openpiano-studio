@@ -2,12 +2,14 @@ import { createContext, useContext, useEffect, useState, useRef, type ReactNode 
 import { Piano, RefreshCw } from 'lucide-react'
 import { MidiPerformance, silent } from '../music/midi'
 import { liveNote } from '../music/sound'
-import type { Strings } from '../i18n'
+import { MicrophoneSettings, useMicrophone, type Attack } from './Microphone'
+import type { Strings, Lang } from '../i18n'
 
 type Connection =
   'searching' | 'ready' | 'missing' | 'choose' | 'denied' | 'unavailable' | 'failed' | 'off'
 type Input = { id: string; name: string }
-function useInput() {
+function useInput(session: boolean, blocked: boolean) {
+  const [acoustic, setAcoustic] = useState(() => localStorage.instrumentInput === 'mic')
   const [selection, select] = useState<string>(() => localStorage.midiInput || 'auto')
   const [monitor, listen] = useState(() => localStorage.midiSound === 'true')
   const [state, setState] = useState<Connection>('searching')
@@ -15,7 +17,8 @@ function useInput() {
   const [active, setActive] = useState<Input>()
   const [frame, draw] = useState(silent)
   const [attempt, refresh] = useState(0)
-  const attacks = useRef(new Set<(midi: number) => void>()).current
+  const attacks = useRef(new Set<Attack>()).current
+  const mic = useMicrophone(acoustic && !blocked, session, attacks)
   const [performance] = useState(
     () =>
       new MidiPerformance((key, v) => {
@@ -71,7 +74,7 @@ function useInput() {
           if (live && input === chosen) setState('failed')
         })
     }
-    if (selection === 'off') {
+    if (acoustic || selection === 'off') {
       setState('off')
       return
     }
@@ -102,13 +105,19 @@ function useInput() {
       window.removeEventListener('pagehide', reset)
       release()
     }
-  }, [selection, attempt, performance])
+  }, [selection, attempt, performance, acoustic])
   return {
     attacks,
     inputs,
     active,
     state,
-    frame,
+    frame: acoustic ? { ...silent, held: mic.held } : frame,
+    acoustic,
+    mic,
+    source: (value: boolean) => {
+      localStorage.instrumentInput = value ? 'mic' : 'midi'
+      setAcoustic(value)
+    },
     selection,
     monitor,
     choose: (id: string) => {
@@ -125,8 +134,16 @@ function useInput() {
   }
 }
 const Context = createContext<ReturnType<typeof useInput> | null>(null)
-export function MidiInput({ children }: { children: ReactNode }) {
-  const input = useInput()
+export function MidiInput({
+  children,
+  session,
+  blocked,
+}: {
+  children: ReactNode
+  session: boolean
+  blocked: boolean
+}) {
+  const input = useInput(session, blocked)
   return <Context.Provider value={input}>{children}</Context.Provider>
 }
 export function useMidi() {
@@ -146,7 +163,24 @@ export function MidiBadge({ t }: { t: Strings }) {
     </span>
   )
 }
-export function MidiSettings({ t }: { t: Strings }) {
+export function MidiSettings({ t, lang }: { t: Strings; lang: Lang }) {
+  const m = useMidi()
+  return (
+    <div className="midi-settings">
+      <div className="provider-tabs input-source">
+        <button data-input="midi" aria-pressed={!m.acoustic} onClick={() => m.source(false)}>
+          {t.mic.keyboard}
+        </button>
+        <button data-input="mic" aria-pressed={m.acoustic} onClick={() => m.source(true)}>
+          {t.mic.name}
+        </button>
+      </div>
+      <p className="input-explanation">{m.acoustic ? t.mic.selected : t.mic.midiSelected}</p>
+      {m.acoustic ? <MicrophoneSettings mic={m.mic} t={t} lang={lang} /> : <MidiOptions t={t} />}
+    </div>
+  )
+}
+function MidiOptions({ t }: { t: Strings }) {
   const m = useMidi(),
     a = t.input
   const pitches = Array.from(m.frame.held).sort((a, b) => a - b)

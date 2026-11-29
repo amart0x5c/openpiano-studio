@@ -91,10 +91,20 @@ app.whenReady().then(async () => {
   // Only the studio's own main frame requests access. No outputs are opened.
   const midiPermission = (name: string) => name === 'midi' || name === 'midiSysex'
   session.defaultSession.setPermissionCheckHandler(
-    (contents, permission) => contents === win.webContents && midiPermission(permission),
+    (contents, permission, _origin, details) =>
+      contents === win.webContents &&
+      (midiPermission(permission) || (permission === 'media' && details.mediaType === 'audio')),
   )
   session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) =>
-    callback(contents === win.webContents && details.isMainFrame && midiPermission(permission)),
+    callback(
+      contents === win.webContents &&
+        details.isMainFrame &&
+        (midiPermission(permission) ||
+          (permission === 'media' &&
+            'mediaTypes' in details &&
+            details.mediaTypes?.length === 1 &&
+            details.mediaTypes[0] === 'audio')),
+    ),
   )
   if (!devURL)
     session.defaultSession.webRequest.onBeforeRequest(

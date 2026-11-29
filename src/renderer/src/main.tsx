@@ -267,7 +267,7 @@ function App({
     </button>
   )
   return (
-    <MidiInput>
+    <MidiInput session={section === 'session' && !modal} blocked={!!modal}>
       <ProviderSettings
         t={t}
         configure={(role) => {
@@ -449,6 +449,7 @@ function App({
               )}
               {section === 'settings' && (
                 <Settings
+                  noteLang={noteLang}
                   components={components}
                   providerRole={providerRole}
                   {...{ info, t, language, prefs, configure, changeWorkspace }}

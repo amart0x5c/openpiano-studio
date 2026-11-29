@@ -39,6 +39,10 @@ const tree = Object.entries(packages)
   .filter(([name]) => name)
   .map(([name, p]) => [name, p.version, p.license, p.integrity])
 if (sha(JSON.stringify(tree)) !== review.npmLock) requireReview('Dependency tree changed')
+for (const [file, hash] of Object.entries(review.microphone)) {
+  if (sha(readFileSync(join('node_modules/@markusstrasser/pitchplease', file))) !== hash)
+    requireReview('Microphone engine changed')
+}
 const requirements = readFileSync('engine/requirements.txt', 'utf8').trim().split(/\r?\n/)
 for (const line of requirements) {
   const [name, version] = line.replace('[cpu]', '').split('==')

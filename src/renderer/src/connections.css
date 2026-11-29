@@ -199,6 +199,73 @@
   }
 }
 
+.card .midi-settings .mic-device {
+  margin: 0;
+}
+.input-explanation,
+.mic-session-hint {
+  margin: 0;
+}
+.mic-session-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mic-session-hint svg {
+  color: var(--purple);
+  width: 16px;
+  flex: none;
+}
+.mic-tuning {
+  display: grid;
+  gap: 8px;
+  padding-top: 4px;
+}
+.mic-title,
+.mic-range,
+.mic-calibration {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.mic-title {
+  min-height: 25px;
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.mic-reset {
+  color: var(--purple);
+  font-size: 12px;
+  padding: 4px 0;
+}
+.mic-range {
+  font-size: 12px;
+  color: var(--muted);
+}
+.mic-range input {
+  flex: 1;
+  min-width: 60px;
+  accent-color: var(--purple);
+  cursor: pointer;
+}
+.mic-calibration {
+  background: #f5f6fb;
+  padding: 12px 16px;
+  border-radius: 12px;
+  flex-wrap: wrap;
+}
+.mic-calibration p {
+  flex: 1 1 215px;
+}
+.mic-tuning:is([data-stage='quiet'], [data-stage='playNotes']) .mic-calibration p {
+  color: var(--teal);
+  font-weight: 650;
+}
+.mic-tuning[data-stage='noSignal'] .mic-calibration p {
+  color: #9e3c1c;
+}
+
 .providers details summary {
   font-size: 13px;
   cursor: pointer;
@@ -232,5 +299,39 @@
   }
   .categories button {
     white-space: normal;
+  }
+}
+
+.input-source button {
+  display: flex;
+  justify-content: center;
+}
+.mic-test meter {
+  width: 48%;
+  height: 17px;
+}
+.mic-test strong {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.context .mic-toggle {
+  flex: none;
+  color: var(--muted);
+  background: #eeeff7;
+}
+.context .mic-toggle[data-error='true'] {
+  color: #9e3c1c;
+  background: #fff0e6;
+}
+.context .mic-toggle[data-ready='true'] {
+  color: #00695e;
+  background: #d9f6ee;
+}
+.context:has(.mic-toggle) {
+  gap: 10px;
+}
+@media (max-width: 1120px) {
+  .context .mic-toggle span {
+    display: none;
   }
 }

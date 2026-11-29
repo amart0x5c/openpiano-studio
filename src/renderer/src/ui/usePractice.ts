@@ -9,6 +9,7 @@ type Options = {
   notes: Note[]
   range: Span | null
   backing: Note[]
+  listening: boolean
   running: boolean
   timed: boolean
   click: boolean
@@ -76,7 +77,7 @@ export function usePractice(opts: Options) {
   const latest = useRef(opts)
   latest.current = opts
   const run = useRef<ReturnType<typeof buildRun> | null>(null)
-  const input = useRef<((key: number) => void) | null>(null)
+  const input = useRef<((key: number, delayMs?: number) => void) | null>(null)
   const [feedback, setFeedback] = useState(initial)
   const { score, notes, range, backing, running, timed } = opts
   const plan = useMemo(() => (range ? targets(notes, range) : []), [notes, range])
@@ -113,7 +114,7 @@ export function usePractice(opts: Options) {
         missed: missUntil > 0,
       })
     }
-    function update(now: number, pitch?: number) {
+    function update(now: number, pitch?: number, delayMs = 0) {
       if (finished || run.current !== current) return
       const config = latest.current
       const rate = config.bpm / 60000
@@ -122,7 +123,11 @@ export function usePractice(opts: Options) {
       const tolerance = 150 * rate
       const attempt = current.attempt
       const before = attempt.result.missed
-      current.elapsed = attempt.move(current.elapsed + delta, tolerance)
+      // Keep the visual clock live. Allow frames in flight to arrive before
+      // marking a miss, then judge the detected onset with normal tolerance.
+      const grace = config.listening && timed ? 120 : 0
+      current.elapsed = attempt.move(current.elapsed + delta, tolerance + grace * rate)
+      const onset = current.elapsed - Math.min(delayMs, grace) * rate
       const count = Math.max(0, Math.ceil(-current.elapsed))
       if (count !== current.countdown) {
         current.countdown = count
@@ -131,15 +136,15 @@ export function usePractice(opts: Options) {
       }
       if (count) {
         // A slightly early first key is valid even in the final count-in click.
-        if (pitch !== undefined && current.elapsed >= -tolerance && attempt.next?.at === 0) {
-          attempt.press(pitch, current.elapsed, tolerance)
+        if (pitch !== undefined && onset >= -tolerance && attempt.next?.at === 0) {
+          attempt.press(pitch, onset, tolerance)
           publish()
         }
         return
       }
       if (pitch !== undefined) {
         const at = attempt.next?.at
-        if (attempt.press(pitch, current.elapsed, tolerance)) {
+        if (attempt.press(pitch, onset, tolerance)) {
           // A learner can move faster than the guide in wait mode.
           if (!timed && at !== undefined) current.elapsed = Math.max(current.elapsed, at)
           current.wrong = undefined
@@ -204,7 +209,7 @@ export function usePractice(opts: Options) {
       update(performance.now())
       if (!finished && run.current === current) frame = requestAnimationFrame(tick)
     }
-    input.current = (pitch) => update(performance.now(), pitch)
+    input.current = (pitch, delay) => update(performance.now(), pitch, delay)
     publish()
     tick()
     return () => {
@@ -218,5 +223,10 @@ export function usePractice(opts: Options) {
     (feedback === initial && !running && plan.length
       ? (plan.find((g) => g.at >= opts.beat - 1e-6) ?? plan[0])
       : undefined)
-  return { feedback, upcoming, reset, press: (pitch: number) => input.current?.(pitch) }
+  return {
+    feedback,
+    upcoming,
+    reset,
+    press: (pitch: number, delay?: number) => input.current?.(pitch, delay),
+  }
 }

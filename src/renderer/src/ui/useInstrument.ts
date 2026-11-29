@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { liveNote } from '../music/sound'
 import { keyOffset } from '../music/practice'
+import type { Attack } from './Microphone'
 import { useMidi } from './Midi'
 
-export function useInstrument(enabled: boolean, computer: boolean, onPitch: (key: number) => void) {
+export function useInstrument(enabled: boolean, computer: boolean, onPitch: Attack) {
   const { attacks } = useMidi()
   const [octave, setOctave] = useState(4)
   const [down, setDown] = useState<number[]>([])
@@ -35,15 +36,15 @@ export function useInstrument(enabled: boolean, computer: boolean, onPitch: (key
   )
   useEffect(() => {
     if (!enabled) return
-    const midi = (pitch: number) => latest.current(pitch)
+    const input: Attack = (pitch, delay) => latest.current(pitch, delay)
     const reset = () => {
       for (const id of voices.keys()) release(id)
     }
-    attacks.add(midi)
+    attacks.add(input)
     window.addEventListener('blur', reset)
     return () => {
       reset()
-      attacks.delete(midi)
+      attacks.delete(input)
       window.removeEventListener('blur', reset)
     }
   }, [attacks, enabled, voices, release])

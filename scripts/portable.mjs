@@ -103,6 +103,7 @@ for (const name of [
   'GPL-3.0.txt',
   'godot-hands.txt',
   'lumikey.txt',
+  'pitchplease.txt',
 ]) {
   add('notices', 'Licenses/' + name, 'licenses/' + name)
 }

@@ -7,6 +7,7 @@ import { useState, type ReactNode } from 'react'
 import {
   SlidersHorizontal,
   Piano,
+  Mic,
   MessageCircle,
   Volume2,
   FolderOpen,
@@ -20,7 +21,7 @@ import {
 } from 'lucide-react'
 import { defaultInstruction, maxInstructionLength } from '../../../shared/ai'
 import type { StudioInfo, StaffChoice } from '../../../shared/studio'
-import { languages, type Names, type Strings } from '../i18n'
+import { languages, type Lang, type Names, type Strings } from '../i18n'
 import { preview } from '../music/sound'
 
 export type Preferences = {
@@ -61,6 +62,7 @@ export function loadPreferences(): Preferences {
 }
 export type Configure = (changes: Partial<Preferences>) => void
 type Props = {
+  noteLang: Lang
   providerRole?: Role
   components: boolean
   info: StudioInfo
@@ -82,6 +84,7 @@ const sections = [
 ] as const
 
 export function Settings({
+  noteLang,
   components,
   providerRole,
   info,
@@ -239,7 +242,7 @@ export function Settings({
               )}
             </>
           )}
-          {section === 'midi' && <MidiSettings t={t} />}
+          {section === 'midi' && <MidiSettings t={t} lang={noteLang} />}
           {section === 'sound' && (
             <>
               <div className="setting">
@@ -316,6 +319,18 @@ export function Settings({
               )}
               <hr />
               <div className="component">
+                <Mic />
+                <div>
+                  <strong>{t.mic.name}</strong>
+                  <p>PitchPlease 3.2.0 · CPU · 619 KiB</p>
+                </div>
+                <span>
+                  <Check />
+                  {t.bundled}
+                </span>
+              </div>
+              <hr />
+              <div className="component">
                 <AudioLines />
                 <strong>{t.pianoSound}</strong>
                 <span>
@@ -339,6 +354,7 @@ export function Settings({
               <p>RapidOCR · PaddleOCR · Apache-2.0</p>
               <p>llama.cpp b13525 · MIT · Components/Assistant/LICENSE*</p>
               <p>Google Gemma 4 · ggml-org · Mistral AI Ministral 3 · Apache-2.0</p>
+              <p>PitchPlease 3.2.0 · Markus Strasser · MIT · Licenses/pitchplease.txt</p>
               <p>Verovio · LGPL-3.0-only</p>
               <p>Godot XR Tools · Miodrag Sejic · CC0 1.0</p>
               <p>Three.js r180 · Lumikey 0.3.0 · MIT</p>
