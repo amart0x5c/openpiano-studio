@@ -280,6 +280,8 @@ export default {
     session:
       'In a session, use the microphone button above the playback controls to turn listening on or off.',
     setup: 'Turn on the microphone to check note recognition and adjust sensitivity.',
+    accuracy:
+      'Noise and microphone placement affect recognition. If your piano supports MIDI, use it for the most accurate feedback.',
     privacy: 'Audio is processed on this computer. No recordings are saved or sent anywhere.',
     sensitivity: 'Recognition sensitivity',
     lower: 'Lower',

@@ -39,6 +39,8 @@ try {
   await click('[data-nav=settings]')
   await click('[data-section=midi]')
   await click('[data-input=mic]')
+  const advice = find('.midi-settings p').filter({ hasText: 'Для найточнішої перевірки гри' })
+  await advice.waitFor()
   assert.equal(await find('.mic-test').count(), 0)
   // Chromium fake devices exercise the real main-process permission handlers.
   assert.ok(
@@ -197,6 +199,7 @@ try {
   await w.waitForFunction(
     () => document.querySelector('.mic-test strong')?.textContent === 'До4 · Мі4 · Соль4',
   )
+  await advice.waitFor()
   await shot('mic-settings')
   assert.equal(
     await sensitivity.evaluate((el) => getComputedStyle(el).getPropertyValue('--fill')),

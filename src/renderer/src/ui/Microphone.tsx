@@ -301,6 +301,7 @@ export function MicrophoneSettings({ mic, t, lang }: Props & { lang: Lang }) {
         </div>
       )}
       {mic.meter && <Sensitivity key={mic.meter.id} meter={mic.meter} t={t} />}
+      <p>{a.accuracy}</p>
       <p>
         {mic.enabled ? a.help : a.setup} {a.privacy}
       </p>
