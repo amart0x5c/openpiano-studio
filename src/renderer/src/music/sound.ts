@@ -5,6 +5,12 @@ let audio: AudioContext
 let master: GainNode
 const samples = new Map<number, AudioBuffer>()
 let volume = 0.7
+export const defaultClickVolume = 0.4
+let clickVolume = defaultClickVolume
+
+export function setClickVolume(value: number) {
+  clickVolume = value
+}
 
 function context() {
   if (!audio) {
@@ -119,12 +125,46 @@ export function tickSound(
   const osc = audio.createOscillator(),
     g = audio.createGain()
   osc.frequency.value = accent ? 1400 : 980
-  g.gain.setValueAtTime(0.13, at)
-  g.gain.exponentialRampToValueAtTime(0.0001, at + 0.045)
+  g.gain.setValueAtTime(0.88 * clickVolume, at)
+  g.gain.setTargetAtTime(0, at + 0.003, 0.008)
   osc.connect(g).connect(destination)
   osc.start(at)
   osc.stop(at + 0.05)
   return osc
+}
+
+// When the score clock is stopped, keep time on the audio clock instead.
+// A short look-ahead keeps the pulse even when the score is being redrawn.
+export function startPulse(tempo: () => number, beats: number, phase?: number) {
+  const ctx = context()
+  let interval = 60 / tempo()
+  let beat = phase === undefined ? 0 : Math.floor(phase) + 1
+  let next = ctx.currentTime + (beat - (phase ?? 0)) * interval
+  let pending: OscillatorNode | undefined
+  function schedule() {
+    const now = ctx.currentTime
+    const seconds = 60 / tempo()
+    if (seconds !== interval) {
+      next = now + (next - now) * (seconds / interval)
+      interval = seconds
+    }
+    // Skip missed beats after a stall instead of playing a burst of clicks.
+    if (next < now - 0.04) {
+      const missed = Math.ceil((now - 0.04 - next) / interval)
+      next += interval * missed
+      beat += missed
+    }
+    if (next < now + 0.06) {
+      pending = tickSound(beat++ % beats === 0, next)
+      next += interval
+    }
+  }
+  schedule()
+  const timer = window.setInterval(schedule, 20)
+  return () => {
+    window.clearInterval(timer)
+    pending?.stop()
+  }
 }
 
 type Options = {
@@ -134,13 +174,14 @@ type Options = {
   start: number
   range: Span | null
   loop: boolean
-  click: boolean
+  click: () => boolean
 }
 export function perform(options: Options, frame: (beat: number) => void, end: () => void) {
   const ctx = context()
   const bus = ctx.createGain()
   bus.connect(master)
   const { score, tempo, notes, range, loop, click } = options
+  let ticking = click()
   let sec = 60 / tempo()
   // Keep track only of sounding notes and the short look-ahead queue.
   const scheduled = new Map<
@@ -221,7 +262,20 @@ export function perform(options: Options, frame: (beat: number) => void, end: ()
         scheduled.delete(src)
       }
     }
-    while (click && beat < horizon && beat < part.end) {
+    if (ticking !== click()) {
+      ticking = click()
+      // Cancel queued clicks without restarting notes already in progress.
+      if (!ticking) {
+        for (const [node, event] of scheduled) {
+          if (event.until === undefined && event.at > now) {
+            node.stop()
+            scheduled.delete(node)
+          }
+        }
+      }
+      beat = Math.ceil(Math.max(part.start, position))
+    }
+    while (ticking && beat < horizon && beat < part.end) {
       const at = origin + clock.elapsed(beat) * sec
       const osc = tickSound(
         score.bars.some((b) => Math.abs(b.start - beat) < 0.001),

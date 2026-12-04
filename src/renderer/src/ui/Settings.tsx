@@ -22,7 +22,7 @@ import {
 import { defaultInstruction, maxInstructionLength } from '../../../shared/ai'
 import type { StudioInfo, StaffChoice } from '../../../shared/studio'
 import { languages, type Lang, type Names, type Strings } from '../i18n'
-import { preview } from '../music/sound'
+import { defaultClickVolume, preview } from '../music/sound'
 
 export type Preferences = {
   names: Names
@@ -34,12 +34,28 @@ export type Preferences = {
   noteFingers: boolean
   handTransparency: number
   metronome: boolean
+  continuousClick: boolean
+  metronomeVolume: number
   volume: number
   reopenLast: boolean
   computerKeys: boolean
   keyLetters: boolean
   compact: boolean
 }
+
+function loadMetronomeVolume() {
+  const saved = Number(localStorage.metronomeVolume)
+  if (saved >= 0 && saved <= 1) return saved
+
+  // Earlier previews boosted the last quarter of the slider. Match their
+  // saved gain to the nearest whole percent until the user sets a new level.
+  const previous = Number(localStorage.clickVolume)
+  if (!(previous >= 0 && previous <= 1)) return defaultClickVolume
+  const percent = Math.round(previous * 100)
+  const boosted = percent + 4 * Math.max(0, percent - 75)
+  return Math.round(boosted / 2) / 100
+}
+
 export function loadPreferences(): Preferences {
   const name = localStorage.names
   const vol = Number(localStorage.volume)
@@ -53,6 +69,8 @@ export function loadPreferences(): Preferences {
     noteFingers: localStorage.noteFingers === 'true',
     handTransparency: Math.min(90, Math.max(0, Number(localStorage.handTransparency ?? 15) || 0)),
     metronome: localStorage.metronome === 'true',
+    continuousClick: localStorage.continuousClick === 'true',
+    metronomeVolume: loadMetronomeVolume(),
     volume: Number.isFinite(vol) && vol >= 0 && vol <= 1 ? vol : 0.7,
     reopenLast: localStorage.reopenLast !== 'false',
     computerKeys: localStorage.computerKeys !== 'false',

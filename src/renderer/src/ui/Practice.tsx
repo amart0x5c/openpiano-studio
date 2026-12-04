@@ -1,5 +1,14 @@
-import { useMemo, useEffect, useRef, useState } from 'react'
-import { SlidersHorizontal, RotateCcw, Keyboard, Check, X, CircleDashed } from 'lucide-react'
+import { useControlMenu } from './useControlMenu'
+import { useMemo, useState } from 'react'
+import {
+  BookmarkPlus,
+  SlidersHorizontal,
+  RotateCcw,
+  Keyboard,
+  Check,
+  X,
+  CircleDashed,
+} from 'lucide-react'
 import type { StaffChoice } from '../../../shared/studio'
 import { languages, label, type Strings, type Lang } from '../i18n'
 import type { usePractice } from './usePractice'
@@ -23,6 +32,8 @@ type Props = {
   change: (o: Partial<Options>) => void
   range: (first: number, last: number, staff?: StaffChoice) => void
   loop: boolean
+  saved: boolean
+  save?: () => Promise<boolean>
   selected: boolean
   both: boolean
 }
@@ -37,26 +48,13 @@ export function PracticeBar({
   range,
   loop,
   selected,
+  saved,
+  save,
   both,
 }: Props) {
   const a = t.coach
-  const [open, setOpen] = useState(false)
-  const menu = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!open) return
-    function dismiss(e: PointerEvent) {
-      if (!menu.current?.contains(e.target as Node)) setOpen(false)
-    }
-    function close(e: KeyboardEvent) {
-      if (e.key === 'Escape') setOpen(false)
-    }
-    window.addEventListener('pointerdown', dismiss)
-    window.addEventListener('keydown', close)
-    return () => {
-      window.removeEventListener('pointerdown', dismiss)
-      window.removeEventListener('keydown', close)
-    }
-  }, [open])
+  const { open, setOpen, area, trigger } = useControlMenu()
+  const [saving, setSaving] = useState(false)
   function toggle(key: keyof Omit<Options, 'timed'>, title: string, disabled = false) {
     return (
       <label>
@@ -128,8 +126,8 @@ export function PracticeBar({
           <RotateCcw />
         </button>
       </div>
-      <div className="training-options" ref={menu}>
-        <button aria-expanded={open} title={a.options} onClick={() => setOpen(!open)}>
+      <div className="training-options" ref={area}>
+        <button ref={trigger} aria-expanded={open} title={a.options} onClick={() => setOpen(!open)}>
           <SlidersHorizontal />
           {a.options}
         </button>
@@ -149,6 +147,24 @@ export function PracticeBar({
           </div>
         )}
       </div>
+      <button
+        className="save-passage"
+        disabled={!save || saved || saving}
+        title={saved ? t.saved : !save ? t.noStaff : t.savePractice}
+        aria-label={saved ? t.saved : t.savePractice}
+        onClick={async () => {
+          if (!save) return
+          setSaving(true)
+          try {
+            await save()
+          } finally {
+            setSaving(false)
+          }
+        }}
+      >
+        {saved ? <Check /> : <BookmarkPlus />}
+        <span aria-live="polite">{saved ? t.saved : t.savePractice}</span>
+      </button>
     </div>
   )
 }

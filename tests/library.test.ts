@@ -169,6 +169,32 @@ test('switching workspace preserves both libraries and survives a restart', asyn
   }
 })
 
+test('exercise bookmarks distinguish notes, speed and timing within one bar', async () => {
+  await mkdir('.studio', { recursive: true })
+  const root = await mkdtemp(resolve('.studio/library-test-'))
+  try {
+    const book = new Library(root)
+    const bars = { pieceId: 'demo', first: 1, last: 1, tempo: 90, staff: 1 as const }
+    const selection = { ...bars, ids: ['op-0-1', 'op-rest-0-2'] }
+    const timed = { ...selection, timed: true, speed: 0.5 }
+    await book.exercise(bars, false)
+    await book.exercise(selection, false)
+    await book.exercise(timed, false)
+    await book.exercise({ ...timed, ids: [...timed.ids].reverse() }, false)
+    expect((await new Library(root).journal()).exercises).toEqual([timed, selection, bars])
+    expect((await book.exercise(selection, true)).exercises).toEqual([timed, bars])
+    for (const invalid of [
+      { speed: 0 },
+      { ids: [] },
+      { ids: ['op-rest-0-1'] },
+      { ids: ['invalid'] },
+    ])
+      expect(() => book.exercise({ ...bars, ...invalid }, false)).toThrow('Invalid exercise')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('renaming preserves the source, review, activity and stable library ID', async () => {
   await mkdir('.studio', { recursive: true })
   const root = await mkdtemp(resolve('.studio/rename-test-'))

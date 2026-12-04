@@ -23,12 +23,13 @@ import {
 import { Settings, loadPreferences, type Configure } from './ui/Settings'
 import { Activity } from './ui/Activity'
 import type { Exercise, Journal } from '../../shared/studio'
-import { setVolume } from './music/sound'
+import { setVolume, setClickVolume } from './music/sound'
 import '@fontsource-variable/manrope'
 import '@fontsource-variable/source-serif-4'
 import './style.css'
 import { languages, type Lang } from './i18n'
 import type { Entry, Piece, StudioInfo } from '../../shared/studio'
+import { canOpenExercise } from './music/exercise'
 import { parsePiece } from './music/score'
 import { lastSession, type LastSession } from './ui/session'
 import { Player } from './ui/Player'
@@ -61,7 +62,7 @@ const destinations = [
 ] as const
 type Section = (typeof destinations)[number][0]
 export type Mode = 'study' | 'train' | 'perform'
-const unavailable = new Set<Section | Mode>(['perform', 'exercises'])
+const unavailable = new Set<Section | Mode>(['perform'])
 
 function App({
   initial,
@@ -107,7 +108,8 @@ function App({
   const noteLang = prefs.names === 'auto' ? lang : prefs.names
   useEffect(() => {
     setVolume(prefs.volume)
-  }, [prefs.volume])
+    setClickVolume(prefs.metronomeVolume)
+  }, [prefs.volume, prefs.metronomeVolume])
   useEffect(() => {
     document.documentElement.lang = lang
     localStorage.language = lang
@@ -138,14 +140,16 @@ function App({
     setError('')
   }
   useEffect(() => {
-    if (section === 'session' || section === 'settings') return
+    if (section === 'settings' || (section === 'session' && mode !== 'train')) return
     let live = true
-    window.studio
-      .list()
-      .then((items) => {
-        if (live) setEntries(items)
-      })
-      .catch(reportError)
+    if (section !== 'session') {
+      window.studio
+        .list()
+        .then((items) => {
+          if (live) setEntries(items)
+        })
+        .catch(reportError)
+    }
     window.studio
       .journal()
       .then((data) => {
@@ -155,7 +159,7 @@ function App({
     return () => {
       live = false
     }
-  }, [section, info.workspace])
+  }, [section, info.workspace, mode])
 
   function close() {
     if (modal === 'welcome') localStorage.ready = '1'
@@ -181,7 +185,11 @@ function App({
     }
     try {
       const next = id === 'demo' ? demoPiece : await window.studio.load(id)
-      parsePiece(next)
+      const score = parsePiece(next)
+      if (exercise && !canOpenExercise(score, exercise)) {
+        setError(t.exerciseUnavailable)
+        return
+      }
       open(next, id, exercise)
     } catch {
       setError(t.noScore)
@@ -228,6 +236,7 @@ function App({
   async function saveExercise(item: Exercise, remove = false) {
     try {
       setJournal(await window.studio.exercise(item, remove))
+      setError('')
       return true
     } catch {
       reportError()
@@ -357,6 +366,8 @@ function App({
                   title={displayTitle}
                   {...{ piece, pieceId, t, prefs, configure, focus, mode, exercise }}
                   onPractice={() => setMode('train')}
+                  exercises={journal.exercises}
+                  saveExercise={saveExercise}
                   demo={piece === demoPiece}
                   lang={noteLang}
                   onFocus={() => setFocus(!focus)}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useControlMenu } from '../ui/useControlMenu'
 import { Hand, ChevronUp, LoaderCircle, CircleAlert } from 'lucide-react'
 import type { CSSProperties } from 'react'
 import type { StaffChoice } from '../../../shared/studio'
@@ -28,9 +28,7 @@ export function HandControls({
   status,
   printed,
 }: Props) {
-  const [open, setOpen] = useState(false)
-  const area = useRef<HTMLDivElement>(null)
-  const trigger = useRef<HTMLButtonElement>(null)
+  const { open, setOpen, area, trigger } = useControlMenu()
   const visible = prefs.showHands && prefs.keys && enabled
   const text = t.fingering
   function sourceHint() {
@@ -42,28 +40,8 @@ export function HandControls({
     if (!printed.available) return text.empty
     return printed.active ? text.fill : text.automatic
   }
-  useEffect(() => {
-    if (!open) return
-    function outside(event: Event) {
-      if (event.target instanceof Node && !area.current?.contains(event.target)) setOpen(false)
-    }
-    function escape(event: KeyboardEvent) {
-      if (event.key !== 'Escape') return
-      event.stopPropagation()
-      setOpen(false)
-      trigger.current?.focus()
-    }
-    document.addEventListener('pointerdown', outside)
-    document.addEventListener('focusin', outside)
-    document.addEventListener('keydown', escape, true)
-    return () => {
-      document.removeEventListener('pointerdown', outside)
-      document.removeEventListener('focusin', outside)
-      document.removeEventListener('keydown', escape, true)
-    }
-  }, [open])
   return (
-    <div ref={area} className="hand-controls">
+    <div ref={area} className="split-control hand-controls">
       <button
         className="hand-toggle"
         disabled={!enabled}
@@ -88,7 +66,7 @@ export function HandControls({
         {status.failed ? <CircleAlert aria-label={text.failed} /> : <ChevronUp />}
       </button>
       {open && (
-        <div className="hand-menu" role="dialog" aria-label={text.settings}>
+        <div className="control-menu hand-menu" role="dialog" aria-label={text.settings}>
           <strong>{text.settings}</strong>
           <div role="group" className="hand-sides" aria-label={text.side}>
             {t.coach.hands.map((name, i) => (
@@ -160,7 +138,7 @@ export function HandControls({
         </div>
       )}
       {status.failed && (
-        <div role="alert" className="hand-failed">
+        <div role="alert" className="control-menu hand-failed">
           {text.failed}
           <button onClick={status.retry}>{text.retry}</button>
         </div>

@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { test, expect } from 'vitest'
 import { parsePiece, attacks, bounds, passages, readXML } from '../src/renderer/src/music/score'
+import { canOpenExercise, exerciseSelection } from '../src/renderer/src/music/exercise'
 import { label, languages } from '../src/renderer/src/i18n'
 import positions from '../src/renderer/src/music/demo-points.json'
 
@@ -26,6 +27,28 @@ test('two pages keep local symbols and use independent IDs on one timeline', () 
   expect(score.pages[1].notes[0]).toMatchObject({ bar: 13, start: 48 })
   expect(new Set(score.notes.map((n) => n.id)).size).toBe(192)
   expect(readXML(score.pages[1].xml).querySelector('measure')?.getAttribute('number')).toBe('13')
+})
+
+test('a saved passage on page two keeps the leading rest and one note of a chord', () => {
+  const page = {
+    xml: `<score-partwise><part><measure>
+    <attributes><divisions>2</divisions></attributes>
+    <note><rest/><duration>1</duration></note>
+    <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration></note>
+    <note><chord/><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration></note>
+    </measure></part></score-partwise>`,
+  }
+  const score = parsePiece({ title: 'Two pages', pages: [page, page] })
+  const ids = [score.notes[3].id, score.rests[1].id]
+  const bookmark = { pieceId: 'demo', first: 2, last: 2, staff: 1 as const, tempo: 80, ids }
+  expect(canOpenExercise(score, bookmark)).toBe(true)
+  expect(canOpenExercise(score, { ...bookmark, staff: 2 })).toBe(false)
+  expect(canOpenExercise(score, { ...bookmark, ids: [...ids, 'op-9-99'] })).toBe(false)
+  expect(canOpenExercise(score, { ...bookmark, last: 3 })).toBe(false)
+  const { notes, signs } = exerciseSelection(score, ids, languages.en)
+  expect(notes).toEqual([score.notes[3]])
+  expect(signs[0].rest).toBe(score.rests[1])
+  expect(bounds([...notes, signs[0].rest!])).toEqual({ start: 1, end: 2 })
 })
 
 test('language changes preserve written accidentals and do not transpose pitches', () => {

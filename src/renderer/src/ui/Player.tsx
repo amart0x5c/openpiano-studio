@@ -26,7 +26,6 @@ import {
   Plus,
   Volume2,
   VolumeX,
-  Metronome,
   X,
   Piano,
   Music2,
@@ -42,9 +41,12 @@ import type { Preferences, Configure } from './Settings'
 import type { Mode } from '../main'
 import type { Piece, Exercise, StaffChoice } from '../../../shared/studio'
 import { label, type Strings, type Lang } from '../i18n'
+import { playbackSpeeds, sameExercise } from '../../../shared/exercises'
+import { exerciseSelection } from '../music/exercise'
 import { selectionSpan, parsePiece, type Note } from '../music/score'
 import { fingerSign, selectionLabel, type Sign } from '../music/signs'
-import { perform, previewNotes } from '../music/sound'
+import { MetronomeControls } from './MetronomeControls'
+import { perform, previewNotes, startPulse } from '../music/sound'
 import { Keyboard } from './Keyboard'
 import { ScoreView, type View } from './ScoreView'
 import demoPoints from '../music/demo-points.json'
@@ -67,6 +69,8 @@ type Props = {
   mode: Mode
   onPractice?: () => void
   exercise?: Exercise
+  exercises: Exercise[]
+  saveExercise: (exercise: Exercise) => Promise<boolean>
   onError: () => void
   piece: Piece
   demo: boolean
@@ -92,6 +96,8 @@ export function Player({
   mode,
   onPractice,
   exercise,
+  exercises,
+  saveExercise,
   onError,
 }: Props) {
   const [chat, onChat] = useState(false)
@@ -111,15 +117,22 @@ export function Player({
   const [first, setFirst] = useState(exercise?.first ?? 1)
   const [last, setLast] = useState(exercise?.last ?? score.bars.length)
   const [staff, setStaff] = useState<StaffChoice>(exercise?.staff ?? 0)
-  const [settings, setSettings] = useState(defaults)
+  const [settings, setSettings] = useState({
+    ...defaults,
+    timed: exercise?.timed ?? defaults.timed,
+  })
+  const [{ notes: selected, signs }, setSelection] = useState<{ notes: Note[]; signs: Sign[] }>(
+    () =>
+      exercise?.ids ? exerciseSelection(score, exercise.ids, t) : { notes: idle, signs: noSigns },
+  )
+  const restSigns = useMemo(() => signs.filter((s) => s.rest), [signs])
+  const rests = useMemo(() => restSigns.map((s) => s.rest!), [restSigns])
+  const span = useMemo(() => selectionSpan(selected, rests), [selected, rests])
   const [rollZoom, setRollZoom] = useState(restored?.rollZoom ?? 100)
   const [beat, setBeat] = useState(() => {
     if (!exercise) return restored && restored.beat < score.duration ? restored.beat : 0
-    const begin = score.bars[first - 1]?.start ?? 0
-    const note = score.notes.find(
-      (n) => n.start + n.length > begin && n.bar <= last && (!staff || n.staff === staff),
-    )
-    return Math.max(begin, note?.start ?? begin)
+    // Include any silence before the first attack, just like restarting the exercise.
+    return span?.start ?? score.bars[first - 1].start
   })
   const [playing, setPlaying] = useState(false)
   const [bpm, setBpm] = useState(exercise?.tempo ?? score.tempo)
@@ -127,7 +140,7 @@ export function Player({
     if (!exercise) setBpm(score.tempo)
   }, [score.tempo])
   const formatNumber = useMemo(() => new Intl.NumberFormat(t.locale).format, [t])
-  const [speed, setSpeed] = useState(1)
+  const [speed, setSpeed] = useState(exercise?.speed ?? 1)
   const playbackBpm = bpm * speed
   const tempo = useRef(playbackBpm)
   tempo.current = playbackBpm
@@ -139,26 +152,34 @@ export function Player({
   const roll = view === 'falling'
   const zoom = roll ? rollZoom : pageZoom
   const setZoom = roll ? setRollZoom : setPageZoom
-  const [{ notes: selected, signs }, setSelection] = useState<{ notes: Note[]; signs: Sign[] }>({
-    notes: idle,
-    signs: noSigns,
-  })
   const hasSelection = !!(selected.length || signs.length)
   function clearSelection() {
     setSelection({ notes: idle, signs: noSigns })
     setOnly(false)
   }
-  useEffect(clearSelection, [score])
+  const previousScore = useRef(score)
+  useEffect(() => {
+    if (previousScore.current === score) return
+    previousScore.current = score
+    // A stored review can arrive after opening the exercise. Rebind its events.
+    if (training && selected.length)
+      setSelection(
+        exerciseSelection(
+          score,
+          [...selected, ...rests].map((n) => n.id),
+          t,
+        ),
+      )
+    else clearSelection()
+  }, [score])
   const summary = useMemo(() => selectionLabel(selected, signs, t), [selected, signs, t])
-  const restSigns = useMemo(() => signs.filter((s) => s.rest), [signs])
-  const rests = useMemo(() => restSigns.map((s) => s.rest!), [restSigns])
-  const [only, setOnly] = useState(false)
+  const [only, setOnly] = useState(!!signs.length)
   const [studyLoop, setStudyLoop] = useState(false)
   const [trainLoop, setTrainLoop] = useState(false)
   const loop = training ? trainLoop : !performing && studyLoop
   const [showVolume, setShowVolume] = useState(false)
   const [positioned, setPositioned] = useState(!!exercise)
-  const anchor = useRef(0)
+  const anchor = useRef(selected[0]?.start ?? 0)
   const pos = useRef(beat)
   const viewport = useSession(prefs.reopenLast, pieceId, view, pageZoom, rollZoom, pos, restored)
   const finished = useRef(false)
@@ -166,7 +187,17 @@ export function Player({
     () => score.notes.reduce(([a, b], n) => [Math.min(a, n.midi), Math.max(b, n.midi)], [60, 60]),
     [score],
   )
-  const span = useMemo(() => selectionSpan(selected, rests), [selected, rests])
+  const bookmark = useMemo<Exercise>(() => {
+    const item: Exercise = { pieceId, first, last, staff, tempo: bpm }
+    if (settings.timed) item.timed = true
+    if (speed !== 1) item.speed = speed
+    if (training && selected.length) item.ids = [...selected, ...rests].map((n) => n.id).sort()
+    return item
+  }, [training, pieceId, first, last, staff, bpm, settings.timed, speed, selected, rests])
+  const saved = useMemo(
+    () => exercises.some((ex) => sameExercise(ex, bookmark)),
+    [exercises, bookmark],
+  )
   const passage = useMemo(() => {
     const a = score.bars[first - 1],
       b = score.bars[last - 1]
@@ -217,6 +248,22 @@ export function Player({
   }, [paused])
   const midi = useMidi()
   const listening = !!midi.mic.meter
+  const clickEnabled = useRef(click)
+  clickEnabled.current = click
+  // A free pulse owns wait mode throughout. Timed practice (including the
+  // count-in) and Study take over as soon as their score clock starts.
+  const freePulse =
+    click && prefs.continuousClick && !paused && (!playing || (training && !settings.timed))
+  // On pause the cursor snaps back to a note. Preserve the pulse phase
+  // from the last playing frame instead of starting a fresh beat there.
+  const phase = useRef<number | undefined>(undefined)
+  useEffect(() => {
+    if (freePulse)
+      return startPulse(() => tempo.current, Math.max(1, Math.round(now.length)), phase.current)
+  }, [freePulse, now.length])
+  useEffect(() => {
+    phase.current = playing && click && !freePulse && !paused ? beat - now.start : undefined
+  }, [playing, click, freePulse, paused, beat, now.start])
   const practice = usePractice({
     listening,
     score,
@@ -225,7 +272,7 @@ export function Player({
     backing,
     running: training && playing && !paused,
     timed: settings.timed,
-    click,
+    click: click && !freePulse,
     loop,
     accelerate: settings.accelerate,
     countIn: settings.countIn,
@@ -411,7 +458,15 @@ export function Player({
     if (!playing || paused || training) return
     if (range && (pos.current >= range.end || pos.current < range.start)) seek(range.start)
     return perform(
-      { score, notes, start: pos.current, tempo: () => tempo.current, click, range, loop },
+      {
+        score,
+        notes,
+        start: pos.current,
+        tempo: () => tempo.current,
+        click: () => clickEnabled.current,
+        range,
+        loop,
+      },
       seek,
       () => {
         setPlaying(false)
@@ -422,7 +477,7 @@ export function Player({
         finished.current = true
       },
     )
-  }, [playing, paused, score, notes, loop, click, range, cursor, training])
+  }, [playing, paused, score, notes, loop, range, cursor, training])
   const lastBar = useRef(now.number)
   lastBar.current = now.number
   useEffect(() => {
@@ -446,7 +501,8 @@ export function Player({
     function key(e: KeyboardEvent) {
       if (
         e.target instanceof HTMLTextAreaElement ||
-        (e.target instanceof HTMLElement && e.target.closest('.assistant, .hand-menu'))
+        (e.target instanceof HTMLElement &&
+          e.target.closest('.assistant, .hand-menu, .metronome-menu'))
       )
         return
       if (paused || e.altKey || e.metaKey || e.ctrlKey || e.target instanceof HTMLSelectElement)
@@ -684,6 +740,12 @@ export function Player({
           loop={loop}
           both={both}
           selected={!!selected.length}
+          saved={saved}
+          save={
+            playable && range && (!hasSelection || selected.length > 0)
+              ? () => saveExercise(bookmark)
+              : undefined
+          }
           change={(changes) => {
             if (
               changes.timed !== undefined ||
@@ -896,7 +958,7 @@ export function Player({
             value={speed}
             onChange={(e) => setSpeed(Number(e.target.value))}
           >
-            {[0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map((value) => (
+            {playbackSpeeds.map((value) => (
               <option key={value} value={value}>
                 {formatNumber(value)}×
               </option>
@@ -913,13 +975,7 @@ export function Player({
               <Plus />
             </button>
           </div>
-          <button
-            title={t.click}
-            aria-pressed={click}
-            onClick={() => configure({ metronome: !click })}
-          >
-            <Metronome />
-          </button>
+          <MetronomeControls {...{ t, prefs, configure }} />
           <div className="volume">
             <button
               title={t.volume}

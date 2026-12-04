@@ -128,7 +128,7 @@ try {
   }
   assert.ok(await find('[data-mode=train]').isEnabled())
   await checkDisabled('[data-mode=perform]')
-  await checkDisabled('[data-nav=exercises]')
+  assert.equal(await find('[data-nav=exercises]').isEnabled(), true)
   assert.equal(await find('[data-nav=session]').getAttribute('aria-pressed'), 'true')
   assert.equal(await find('[data-mode=study]').getAttribute('aria-pressed'), 'true')
   await find('[data-mode=study]').focus()
@@ -194,7 +194,7 @@ try {
   assert.deepEqual(await activeKeys(), [48, 60])
   await click('nav .collapse')
   assert.ok(await find('.app.compact').count())
-  await checkDisabled('[data-nav=exercises]')
+  assert.equal(await find('[data-nav=exercises]').isEnabled(), true)
   await click('nav .collapse')
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(910, 680))
   await w.waitForFunction(() => innerWidth < 940)
@@ -259,7 +259,7 @@ try {
   await nav('progress')
   await find('.activity-row').first().waitFor()
   await capture('progress')
-  await checkDisabled('[data-nav=exercises]')
+  assert.equal(await find('[data-nav=exercises]').isEnabled(), true)
   assert.equal(await find('[data-nav=progress]').getAttribute('aria-pressed'), 'true')
   await click('.activity-row button')
   assert.equal(await find('[data-mode=study]').getAttribute('aria-pressed'), 'true')
@@ -270,10 +270,12 @@ try {
   await capture('settings')
   await find('section .setting select').first().selectOption('en')
   await nav('session')
-  for (const selector of ['[data-mode=perform]', '[data-nav=exercises]']) {
-    await checkDisabled(selector)
-    assert.match(await find(selector).getAttribute('title'), /Unavailable in this version/)
-  }
+  await checkDisabled('[data-mode=perform]')
+  assert.match(
+    await find('[data-mode=perform]').getAttribute('title'),
+    /Unavailable in this version/,
+  )
+  assert.equal(await find('[data-nav=exercises]').getAttribute('title'), 'Exercises')
   await nav('settings')
   await find('section .setting select').first().selectOption('uk')
   await find('#notation').selectOption('en')

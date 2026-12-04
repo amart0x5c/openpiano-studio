@@ -279,6 +279,13 @@ header .primary {
   padding: 10px;
   border-radius: 12px;
 }
+.activity-row .confirm-exercise {
+  color: #b1373b;
+  background: #fff0f1;
+}
+.activity-row .open-exercise small {
+  white-space: normal;
+}
 .activity-row button div {
   flex: 1;
   text-overflow: ellipsis;
@@ -367,9 +374,15 @@ header .primary {
   }
 }
 .training .save-passage {
-  margin-left: auto;
   background: white;
   padding: 0 13px;
+}
+@media (max-width: 1140px) {
+  .training .save-passage {
+    padding: 0 8px;
+    gap: 5px;
+    white-space: nowrap;
+  }
 }
 .unavailable {
   color: #aa5130;

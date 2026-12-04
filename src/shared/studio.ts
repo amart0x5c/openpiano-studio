@@ -36,6 +36,10 @@ export type Exercise = {
   last: number
   tempo: number
   staff: StaffChoice
+  speed?: number
+  timed?: boolean
+  // Omitted for a range of whole bars, including exercises from older versions.
+  ids?: string[]
 }
 export type Activity = { seconds: number; bar: number; date: number }
 export type Journal = { exercises: Exercise[]; playback: Record<string, Activity> }

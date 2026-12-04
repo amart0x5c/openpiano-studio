@@ -12,6 +12,7 @@ import type {
   PrintedFingering,
   ScorePage,
 } from '../shared/studio'
+import { playbackSpeeds, sameExercise } from '../shared/exercises'
 
 export class Library {
   readonly pointer: string
@@ -107,7 +108,7 @@ export class Library {
   }
 
   exercise(item: Exercise, remove: boolean) {
-    const { pieceId, first, last, tempo, staff } = item
+    const { pieceId, first, last, tempo, staff, speed = 1, timed = false, ids } = item
     if (
       (!isId(pieceId) && pieceId !== 'demo') ||
       ![first, last, tempo].every(Number.isInteger) ||
@@ -115,19 +116,23 @@ export class Library {
       last < first ||
       tempo < 25 ||
       tempo > 240 ||
-      ![0, 1, 2].includes(staff)
+      ![0, 1, 2].includes(staff) ||
+      !playbackSpeeds.includes(speed) ||
+      typeof timed !== 'boolean' ||
+      (ids !== undefined &&
+        (!Array.isArray(ids) ||
+          !ids.length ||
+          !ids.every((id) => typeof id === 'string' && /^op-(?:rest-)?\d+-\d+$/.test(id)) ||
+          !ids.some((id) => !id.startsWith('op-rest-'))))
     )
       throw Error('Invalid exercise')
+    const exercise: Exercise = { pieceId, first, last, tempo, staff }
+    if (timed) exercise.timed = true
+    if (speed !== 1) exercise.speed = speed
+    if (ids) exercise.ids = [...new Set(ids)].sort()
     return this.update(pieceId, (data) => {
-      data.exercises = data.exercises.filter(
-        (x) =>
-          x.pieceId !== pieceId ||
-          x.first !== first ||
-          x.last !== last ||
-          x.staff !== staff ||
-          x.tempo !== tempo,
-      )
-      if (!remove) data.exercises.unshift({ pieceId, first, last, tempo, staff })
+      data.exercises = data.exercises.filter((x) => !sameExercise(x, exercise))
+      if (!remove) data.exercises.unshift(exercise)
     })
   }
 

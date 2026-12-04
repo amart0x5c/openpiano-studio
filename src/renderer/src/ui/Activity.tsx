@@ -1,4 +1,5 @@
-import { Bookmark, ChevronRight, ChartNoAxesColumn, Clock3, LibraryBig, X } from 'lucide-react'
+import { useState } from 'react'
+import { Bookmark, ChevronRight, ChartNoAxesColumn, Clock3, LibraryBig, Trash2 } from 'lucide-react'
 import type { Entry, Exercise, Journal } from '../../../shared/studio'
 import type { Lang, Strings } from '../i18n'
 
@@ -20,6 +21,7 @@ function duration(seconds: number) {
     .join(':')
 }
 export function Activity({ entries, journal, t, lang, section, open, remove, resume }: Props) {
+  const [deleting, setDeleting] = useState<Exercise>()
   const title = (id: string) =>
     id === 'demo' ? t.demo : (entries.find((e) => e.id === id)?.title ?? t.noScore)
   const rows = Object.entries(journal.playback).sort((a, b) => b[1].date - a[1].date)
@@ -27,36 +29,66 @@ export function Activity({ entries, journal, t, lang, section, open, remove, res
     <main className="page-content activity">
       <div className="page-heading">
         <h1>{t[section]}</h1>
-        <button className="chip" onClick={resume}>
-          {t.session}
-          <ChevronRight />
-        </button>
+        {(section === 'progress' || journal.exercises.length > 0) && (
+          <button className="chip" onClick={resume}>
+            {section === 'progress' ? t.session : t.jump}
+            <ChevronRight />
+          </button>
+        )}
       </div>
       {section === 'exercises' ? (
         <>
-          <p>{t.exerciseIntro}</p>
+          <p>{journal.exercises.length ? t.exerciseResume : t.exerciseIntro}</p>
           {!journal.exercises.length && (
             <button className="empty-action" onClick={resume}>
               <Bookmark />
-              {t.saveRange}
+              {t.jump}
               <ChevronRight />
             </button>
           )}
           {journal.exercises.map((ex, i) => (
             <div className="activity-row" key={i}>
-              <button onClick={() => open(ex.pieceId, ex)}>
+              <button className="open-exercise" onClick={() => open(ex.pieceId, ex)}>
                 <Bookmark />
                 <div>
                   {title(ex.pieceId)}
                   <small>
-                    {t.bar} {ex.first}–{ex.last} · {t.hands[ex.staff]} · {ex.tempo} BPM
+                    {ex.first === ex.last ? t.bar : t.coach.bars} {ex.first}
+                    {ex.last !== ex.first && '–' + ex.last}
+                    {ex.ids && ' · ' + t.coach.selection}
+                    {' · '}
+                    {t.coach.hands[ex.staff]} · {ex.timed ? t.coach.timed : t.coach.wait} ·{' '}
+                    {ex.tempo} BPM
+                    {ex.speed && ' × ' + ex.speed.toLocaleString(t.locale)}
                   </small>
                 </div>
                 <ChevronRight />
               </button>
-              <button title={t.removeExercise} onClick={() => remove(ex)}>
-                <X />
-              </button>
+              {deleting === ex ? (
+                <>
+                  <button className="chip" onClick={() => setDeleting(undefined)}>
+                    {t.cancel}
+                  </button>
+                  <button
+                    className="chip confirm-exercise"
+                    onClick={() => {
+                      setDeleting(undefined)
+                      remove(ex)
+                    }}
+                  >
+                    {t.removeExercise}
+                  </button>
+                </>
+              ) : (
+                <button
+                  className="remove-exercise"
+                  title={t.removeExercise}
+                  aria-label={t.removeExercise}
+                  onClick={() => setDeleting(ex)}
+                >
+                  <Trash2 />
+                </button>
+              )}
             </div>
           ))}
         </>

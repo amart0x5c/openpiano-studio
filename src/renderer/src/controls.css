@@ -281,3 +281,79 @@ input[type='range']::-webkit-slider-thumb {
     height: 41px;
   }
 }
+
+.split-control {
+  display: flex;
+  align-items: center;
+  position: relative;
+  border-radius: 10px;
+  background: #f3f4fa;
+}
+.split-control > button:first-child {
+  border-radius: 10px 0 0 10px;
+}
+.split-control > button:nth-child(2) {
+  border-radius: 0 10px 10px 0;
+  min-width: 23px;
+  padding: 0 4px;
+  border-left: 1px solid #dddfee;
+}
+.split-control > button:nth-child(2)[aria-expanded='true'] {
+  color: var(--purple);
+  background: var(--tint);
+}
+.transport .split-control > button:nth-child(2) svg {
+  width: 15px;
+}
+
+.control-menu {
+  position: absolute;
+  z-index: 12;
+  right: 0;
+  bottom: calc(100% + 12px);
+  width: 322px;
+  border-radius: 16px;
+  padding: 17px;
+  background: white;
+  box-shadow:
+    0 8px 36px #21274623,
+    0 2px 6px #3436630b;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  display: grid;
+  gap: 13px;
+  max-height: min(56vh, 450px);
+  overflow: auto;
+}
+.metronome-menu label {
+  display: grid;
+  gap: 7px;
+  cursor: pointer;
+}
+.metronome-menu span,
+.metronome-menu .continuous-click {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.metronome-menu output {
+  color: var(--purple);
+}
+.metronome-menu .continuous-click {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.metronome-menu input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--purple);
+  cursor: pointer;
+}
+.metronome-menu small {
+  font-weight: 500;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+  margin-top: -7px;
+}

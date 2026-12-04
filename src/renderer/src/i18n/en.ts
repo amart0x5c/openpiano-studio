@@ -120,7 +120,8 @@ export default {
   preview: 'Listen',
   work: 'Workspace',
   generalHint: 'Changes are saved on this computer.',
-  meterHint: 'Use the metronome during playback.',
+  meterHint:
+    'Use the arrow next to the metronome in a session to adjust its volume and when it ticks.',
   packHint:
     'The recognition engine and its models are bundled together. No additional installation required.',
   bundled: 'Included',
@@ -132,7 +133,9 @@ export default {
   saved: 'Exercise saved',
   hands: ['Both staves', 'Upper staff', 'Lower staff'],
   exerciseIntro:
-    'Save a passage and its tempo in Practice mode. Reopen it here to repeat the same bars.',
+    'In Practice, select notes or a range of bars, choose a hand and tempo, then select “Save exercise”. Your exercises will appear here.',
+  exerciseResume: 'Choose a passage to practise it again with its saved settings.',
+  exerciseUnavailable: 'This passage could not be found in the score. Select it again in Practice.',
   progressIntro:
     'Listening time records playback in the app. It does not measure your playing accuracy.',
   timePlayed: 'Listening time',
@@ -142,7 +145,7 @@ export default {
   noScore: 'This piece is unavailable in the current library.',
   removeExercise: 'Remove exercise',
   resume: 'Continue',
-  jump: 'Open in practice',
+  jump: 'Go to Practice',
   saveRange: 'Practice selection',
   performanceHint: 'Continuous playback · loops and note labels are off',
   collapse: 'Collapse menu',
@@ -645,7 +648,7 @@ export default {
   deletePiece: 'Delete from library',
   deleteTitle: 'Delete this piece from the library?',
   deleteHint:
-    'This permanently deletes the library copy, corrections, saved passages and progress. Your original files will stay where they are.',
+    'This permanently deletes the library copy, corrections, saved exercises and progress. Your original files will stay where they are.',
   deleteFailed: 'Could not delete the piece. Check the contents and permissions of its folder.',
   open: 'Import score',
   settings: 'Settings',
@@ -699,6 +702,11 @@ export default {
   fast: 'Faster',
   tempo: 'Tempo',
   click: 'Metronome',
+  clickSettings: 'Metronome settings',
+  clickVolume: 'Metronome volume',
+  continuousClick: 'Keep time without playback',
+  clickHelp:
+    'When the metronome is on, it will also tick before you start, during pauses and while waiting for a note.',
   volume: 'Volume',
   instruction: 'Click a note or marking, or drag to select a passage.',
   notes: 'notes',
