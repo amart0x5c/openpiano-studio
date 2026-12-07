@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useRef, useEffect, type ReactNode } from 'react'
-import { Check, RefreshCw } from 'lucide-react'
+import { Check, RefreshCw, Settings2 } from 'lucide-react'
 import {
   endpoint,
   external,
@@ -10,6 +10,7 @@ import {
   type Provider,
   type ProviderModel,
   type ProviderAction,
+  type Problem,
   type Role,
 } from '../../../shared/providers'
 import type { Strings } from '../i18n'
@@ -153,20 +154,51 @@ export function ProviderEditor({
   role,
   select,
   openModels,
-}: ConnectionProps & { select: (role: Role) => void }) {
+  children,
+}: ConnectionProps & { select: (role: Role) => void; children: ReactNode }) {
   const { routes } = useProviders()
+  const status = useModels()
+  const [setup, setSetup] = useState(false)
   const a = t.providers
+  const configured = (r: Role) => routes[r].provider !== 'builtin' || !!status?.active
+  const needsSetup = !configured(role) && !setup
+  if (!status) return <p role="status">{a.checking}</p>
   return (
     <div className="providers">
       <div className="provider-tabs">
         {(['chat', 'review'] as const).map((r) => (
-          <button key={r} data-route={r} aria-pressed={role === r} onClick={() => select(r)}>
+          <button
+            key={r}
+            data-route={r}
+            aria-pressed={role === r}
+            onClick={() => {
+              if (role !== r) setSetup(false)
+              select(r)
+            }}
+          >
             {a[r]}
-            <small>{a[routes[r].provider]}</small>
+            {(configured('chat') || configured('review')) && (
+              <small>{configured(r) ? a[routes[r].provider] : a.unconfigured}</small>
+            )}
           </button>
         ))}
       </div>
-      <Connection key={role} role={role} t={t} openModels={openModels} />
+      {needsSetup ? (
+        <div className="provider-setup">
+          <strong>{a.unconfigured}</strong>
+          <p>{role === 'chat' ? a.chatSetup : a.reviewSetup}</p>
+          {status.progress && <p role="status">{t.ai[status.progress.phase]}…</p>}
+          {status.error && <p role="alert">{t.ai[status.error]}</p>}
+          <button className="primary setup-ai" onClick={() => setSetup(true)}>
+            <Settings2 /> {a.setup}
+          </button>
+        </div>
+      ) : (
+        <>
+          <Connection key={role} role={role} t={t} openModels={openModels} status={status} />
+          {children}
+        </>
+      )}
     </div>
   )
 }
@@ -182,7 +214,7 @@ function localModelHint(status: Status, t: Strings) {
     : t.providers.localDownload
 }
 
-function Connection({ role, t, openModels }: ConnectionProps) {
+function Connection({ role, t, openModels, status }: ConnectionProps & { status: Status }) {
   const a = t.providers
   const { routes, save } = useProviders()
   const saved = routes[role]
@@ -199,10 +231,9 @@ function Connection({ role, t, openModels }: ConnectionProps) {
   const [savedRemember, setSavedRemember] = useState(true)
   const preference = 'sessionOnly.' + provider + '.' + endpoint(route)
   const [busy, wait] = useState<ProviderAction>()
-  const [error, fail] = useState('')
+  const [error, fail] = useState<Problem | ''>('')
   const [notice, notify] = useState('')
   const request = useRef(0)
-  const status = useModels()
   const known = list.find((m) => m.id === model)
   const needsImage = role === 'review' && known?.vision === false
   const invalidModel = !!model && lm && list.length > 0 && !known
@@ -233,7 +264,7 @@ function Connection({ role, t, openModels }: ConnectionProps) {
       if (result.problem) {
         if (result.problem === 'keyUnreadable') setUnreadable(true)
         if (action === 'list') setList([])
-        fail(t.ai[result.problem])
+        fail(result.problem)
         return
       }
       if (action === 'status') {
@@ -265,7 +296,7 @@ function Connection({ role, t, openModels }: ConnectionProps) {
         notify(a.connected + ' · ' + a.modelsFound + ' — ' + items.length)
       }
     } catch {
-      if (seq === request.current) fail(t.ai.unknownFailure)
+      if (seq === request.current) fail('unknownFailure')
     } finally {
       if (seq === request.current) wait(undefined)
     }
@@ -296,6 +327,24 @@ function Connection({ role, t, openModels }: ConnectionProps) {
     notify('')
     fail('')
   }
+  // Saving a key does not contact a cloud service. Only report readiness
+  // after a successful model lookup, never just because the key exists.
+  const missingKey = !changed && !busy && keyRequired(provider) && !hasKey
+  const inactive = lm && known?.loaded === false
+  const temporary = error === 'unreachable' || error === 'busyServer' || error === 'networkTimeout'
+  const localModel = models.find((m) => m.id === status.active)
+  const localReady = !!(status.runtime && localModel && installed(localModel, status))
+  function connectionState() {
+    if (busy) return 'checking'
+    if (temporary) return 'unavailable'
+    if (error || invalidModel || needsImage) return 'connectionError'
+    if (inactive || (builtin && status.active && !localReady)) return 'unavailable'
+    if ((builtin && !localReady) || missingKey) return 'unconfigured'
+    if (changed) return 'unsaved'
+    if (builtin || known) return 'ready'
+    return 'configured'
+  }
+  const state = connectionState()
   const credentials = (
     <>
       <label>
@@ -311,6 +360,7 @@ function Connection({ role, t, openModels }: ConnectionProps) {
           disabled={!!busy}
           onChange={(e) => {
             write(e.target.value)
+            setList([])
             notify('')
             fail('')
           }}
@@ -348,13 +398,19 @@ function Connection({ role, t, openModels }: ConnectionProps) {
           ))}
         </select>
       </label>
-      {builtin ? (
-        status && (
-          <p className="local-model-status" role="status">
-            {localModelHint(status, t)}
+      <div className="provider-state" data-state={state} role="status">
+        <strong>{a[state]}</strong>
+        {builtin && (
+          <p className="local-model-status">
+            {status.active && !localReady && status.runtime
+              ? t.ai.invalidFiles
+              : localModelHint(status, t)}
           </p>
-        )
-      ) : (
+        )}
+        {missingKey && !error && <p>{t.ai.needsKey}</p>}
+        {inactive && !needsImage && !error && <p>{t.ai.notLoaded}</p>}
+      </div>
+      {!builtin && (
         <>
           {(lm || provider === 'custom') && (
             <label>
@@ -448,12 +504,14 @@ function Connection({ role, t, openModels }: ConnectionProps) {
         (external(route) ? (
           <p>{a.cloudReview}</p>
         ) : (
-          status && (
-            <label className="setting">
+          !changed &&
+          (builtin ? localReady : !!saved.model) && (
+            <label className="setting auto-review">
               {t.ai.autoReview}
               <input
                 type="checkbox"
                 role="switch"
+                disabled={!!status.progress}
                 checked={status.autoReview}
                 onChange={() =>
                   window.studio.manage(status.autoReview ? 'pauseReview' : 'resumeReview')
@@ -462,17 +520,14 @@ function Connection({ role, t, openModels }: ConnectionProps) {
             </label>
           )
         ))}
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{t.ai[error]}</p>}
       <div className="provider-actions">
         {builtin ? (
           <button className="chip open-models" onClick={openModels}>
             {t.components}
           </button>
         ) : (
-          <span role="status">
-            {notice ||
-              (!changed ? a.current + ' · ' + a[provider] + (model ? ' · ' + model : '') : '')}
-          </span>
+          <span role="status">{notice || (!changed && model ? model : '')}</span>
         )}
         {(!builtin || changed) && (
           <button

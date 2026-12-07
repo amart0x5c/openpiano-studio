@@ -54,6 +54,8 @@ export class Library {
       const data = JSON.parse(await readFile(path, 'utf8'))
       if (!Array.isArray(data.exercises) || !data.playback || typeof data.playback !== 'object')
         throw Error('Unreadable progress')
+      if (data.favorites !== undefined && !Array.isArray(data.favorites))
+        throw Error('Unreadable favorites')
       return data
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { exercises: [], playback: {} }
@@ -104,6 +106,17 @@ export class Library {
         bar,
         date: Date.now(),
       }
+    })
+  }
+
+  favorite(id: string, enabled: boolean) {
+    if ((!isId(id) && id !== 'demo') || typeof enabled !== 'boolean')
+      throw Error('Invalid favorite')
+    return this.update(id, (journal) => {
+      const favorites = new Set(journal.favorites)
+      if (enabled) favorites.add(id)
+      else favorites.delete(id)
+      journal.favorites = [...favorites]
     })
   }
 
@@ -216,7 +229,10 @@ export class Library {
         exercises: journal.exercises.filter((item) => item.pieceId !== id),
       }
       delete next.playback[id]
-      const changed = !!journal.playback[id] || next.exercises.length !== journal.exercises.length
+      const favorite = journal.favorites?.includes(id)
+      if (favorite) next.favorites = journal.favorites?.filter((item) => item !== id)
+      const changed =
+        favorite || !!journal.playback[id] || next.exercises.length !== journal.exercises.length
       const pending = join(library, id + '.' + randomUUID() + '.deleting')
       await rename(folder, pending)
       try {

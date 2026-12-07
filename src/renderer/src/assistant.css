@@ -236,10 +236,28 @@
 .detected {
   color: var(--muted);
 }
-.requirements [data-fit] {
+.disk-info {
+  border-top: 1px solid var(--line);
+  margin-top: 4px;
+  padding-top: 8px;
+  display: grid;
+  gap: 5px;
+}
+.disk-info .pack-downloaded {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  color: #09654d;
+}
+.pack-downloaded svg {
+  width: 14px;
+  height: 14px;
+}
+.requirements [data-fit],
+.disk-info > div {
   display: grid;
   align-items: center;
-  grid-template-columns: 1.2fr 1fr 1fr;
+  grid-template-columns: 1.4fr 1fr 0.85fr;
   gap: 4px;
 }
 .requirements b {

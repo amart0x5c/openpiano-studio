@@ -146,6 +146,7 @@ app.whenReady().then(async () => {
   win.webContents.on('render-process-gone', () => assistant.close())
   ipcMain.handle('studio:info', info)
   ipcMain.handle('library:journal', () => library.journal())
+  ipcMain.handle('library:favorite', (_, id, enabled) => library.favorite(id, enabled))
   ipcMain.handle('library:exercise', (_, item, remove) => library.exercise(item, remove))
   ipcMain.handle('library:record', (_, id, seconds, bar) => library.record(id, seconds, bar))
   ipcMain.handle('library:list', () => library.list())

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useMemo, useLayoutEffect, memo } from 'react'
 import type { ReactNode, Dispatch, SetStateAction, PointerEvent } from 'react'
 import type { Viewport } from './session'
+import { alignSourcePoints } from '../music/sourcePoints'
 import { describeMarks, readSigns, type Region, type Sign } from '../music/signs'
 import { Assistant } from './Assistant'
 import { SignDetails } from './SignDetails'
@@ -105,6 +106,7 @@ type SurfaceProps = {
   hideWritten?: boolean
   markup?: string
   image?: string
+  demo?: boolean
   fingers?: ReadonlyMap<string, Sign>
   names: Lang | null
   lang: Lang
@@ -115,6 +117,7 @@ const Surface = memo(function Surface({
   notes,
   markup,
   image,
+  demo,
   names,
   fingers,
   hideWritten,
@@ -222,16 +225,16 @@ const Surface = memo(function Surface({
           alt={t.source}
           onLoad={(e) => {
             const { naturalWidth: w, naturalHeight: h } = e.currentTarget
-            setHits(
-              notes
-                .filter((n) => n.point)
-                .map((n) => ({
-                  n,
-                  x: (n.point![0] / w) * 100,
-                  y: (n.point![1] / h) * 100,
-                  labelY: 0,
-                })),
-            )
+            const points = notes
+              .filter((n) => n.point)
+              .map((n) => ({
+                n,
+                x: (n.point![0] / w) * 100,
+                y: (n.point![1] / h) * 100,
+                labelY: 0,
+              }))
+            if (!demo) alignSourcePoints(e.currentTarget, points)
+            setHits(points)
           }}
         />
       ) : (
@@ -646,6 +649,7 @@ function Panel({
                 score={score}
                 onSign={onSign}
                 image={page.image}
+                demo={p.demo}
                 notes={page.notes}
                 names={null}
                 lang={lang}

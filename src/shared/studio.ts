@@ -42,7 +42,11 @@ export type Exercise = {
   ids?: string[]
 }
 export type Activity = { seconds: number; bar: number; date: number }
-export type Journal = { exercises: Exercise[]; playback: Record<string, Activity> }
+export type Journal = {
+  favorites?: string[]
+  exercises: Exercise[]
+  playback: Record<string, Activity>
+}
 export type FingeringKey = [
   pitch: number,
   staff: number,
@@ -67,6 +71,7 @@ export interface Studio {
   stop(id: string): Promise<void>
   reviewLog(id: string, data?: string): Promise<string>
   journal(): Promise<Journal>
+  favorite(id: string, enabled: boolean): Promise<Journal>
   exercise(item: Exercise, remove: boolean): Promise<Journal>
   record(id: string, seconds: number, bar: number): Promise<void>
   info(): Promise<StudioInfo>

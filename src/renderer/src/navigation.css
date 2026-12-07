@@ -98,6 +98,17 @@ nav button.collapse {
   min-height: 34px;
   font-size: 13px;
 }
+.modes button[data-mode='perform'] {
+  flex-direction: column;
+  opacity: 0.83;
+  color: #5a627e;
+  gap: 0;
+  line-height: 1.2;
+}
+.modes button small {
+  font-size: 10px;
+  font-weight: 650;
+}
 .modes button[aria-pressed='true'] {
   background: white;
   color: var(--purple);

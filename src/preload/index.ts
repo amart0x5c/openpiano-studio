@@ -18,6 +18,7 @@ const studio: Studio = {
   stop: (id) => ipcRenderer.invoke('ai:stop', id),
   reviewLog: (id, data) => ipcRenderer.invoke('library:review', id, data),
   journal: () => ipcRenderer.invoke('library:journal'),
+  favorite: (id, enabled) => ipcRenderer.invoke('library:favorite', id, enabled),
   exercise: (item, remove) => ipcRenderer.invoke('library:exercise', item, remove),
   record: (id, seconds, bar) => ipcRenderer.invoke('library:record', id, seconds, bar),
   info: () => ipcRenderer.invoke('studio:info'),

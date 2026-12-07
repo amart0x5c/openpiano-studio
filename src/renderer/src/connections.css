@@ -17,7 +17,7 @@
 }
 .provider-tabs button {
   display: grid;
-  grid-template-rows: auto 1fr;
+  grid-auto-rows: auto;
   min-width: 0;
   white-space: normal;
   text-wrap: balance;
@@ -197,6 +197,50 @@
   .midi-badge ~ .legend {
     display: none;
   }
+}
+
+.provider-setup,
+.provider-state {
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: #f8f9fd;
+  padding: 15px 17px;
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+}
+.provider-setup p,
+.provider-state p {
+  margin: 0;
+}
+.provider-setup .setup-ai {
+  justify-self: start;
+  margin-top: 7px;
+}
+.provider-state strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.provider-state strong::before {
+  content: '';
+  display: inline-block;
+  border-radius: 50%;
+  width: 8px;
+  height: 8px;
+  background: #8b94ab;
+}
+.provider-state[data-state='ready'] strong::before {
+  background: #0b9b83;
+}
+.provider-state[data-state='unavailable'] strong::before {
+  background: #cc8012;
+}
+.provider-state[data-state='connectionError'] strong::before {
+  background: #c34539;
+}
+.provider-state[data-state='configured'] strong::before {
+  background: var(--purple);
 }
 
 .card .midi-settings .mic-device {

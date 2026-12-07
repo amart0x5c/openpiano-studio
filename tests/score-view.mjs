@@ -80,6 +80,7 @@ try {
     const custom = 'Explain the rhythm first.'
     await find('[data-nav=settings]').click()
     await find('[data-section=assistant]').click()
+    await find('.setup-ai').click()
     const editor = find('#chat-instruction')
     const defaults = await editor.inputValue()
     assert.match(defaults, /OpenPiano Studio/)
@@ -209,6 +210,60 @@ try {
     await find('.crop input').uncheck()
     await w.waitForFunction((url) => document.querySelector('.crop img')?.src === url, src)
     console.log('Exact crop and opt-in margins passed', exact)
+
+    // Synthetic page with 47 filled noteheads and one hollow head. Most detections are 3 px left.
+    // Keep a correct point and a hollow one intact, even under the same bias.
+    const shifted = await w.evaluate(() => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 720
+      canvas.height = 480
+      const ctx = canvas.getContext('2d')
+      ctx.fillStyle = 'white'
+      ctx.fillRect(0, 0, 720, 480)
+      ctx.fillStyle = 'black'
+      const events = Array.from({ length: 48 }, (_, i) => {
+        const x = 40 + (i % 12) * 55,
+          y = 60 + Math.floor(i / 12) * 90
+        ctx.beginPath()
+        ctx.ellipse(x + 0.5, y + 0.5, 3, 2.9, 0, 0, Math.PI * 2)
+        if (i === 1) ctx.stroke()
+        else ctx.fill()
+        const point = i === 0 ? x : x - 3
+        return (
+          '<note><!-- imgpos: ' +
+          point +
+          ', ' +
+          y +
+          ' --><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>' +
+          (i === 1 ? 'half' : 'quarter') +
+          '</type></note>'
+        )
+      })
+      return {
+        image: canvas.toDataURL(),
+        xml:
+          '<score-partwise><part><measure>' +
+          events.join('') +
+          '</measure></part></score-partwise>',
+      }
+    })
+    await w.evaluate(
+      (page) => window.studio.save({ title: 'Offset check', pages: [page] }),
+      shifted,
+    )
+    await find('[data-nav=library]').click()
+    await find('.library button:has-text("Offset check")').click()
+    await find('[data-view=source]').click()
+    await find('.paper img').waitFor()
+    await find('.paper .hit').nth(47).waitFor()
+    const centers = await find('.paper .hit').evaluateAll((items) =>
+      items.map((el) => Math.round(parseFloat(el.style.left) * 7.2)),
+    )
+    assert.deepEqual(
+      centers,
+      Array.from({ length: 48 }, (_, i) => (i === 1 ? 92 : 40 + (i % 12) * 55)),
+    )
+    console.log('Original page alignment, correct and hollow head safeguards passed')
   }
 } finally {
   const pid = await app.evaluate(() => process.pid)

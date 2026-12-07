@@ -36,6 +36,37 @@ test('deleting a managed copy clears its review and progress, not another copy w
   }
 })
 
+test('favorites follow stable IDs across renames, workspace changes, restarts and removal', async () => {
+  await mkdir('.studio', { recursive: true })
+  const root = await mkdtemp(resolve('.studio/favorites-test-'))
+  try {
+    const book = new Library(root)
+    const piece = { title: 'Same title', pages: [{ xml: '<score-partwise/>' }] }
+    const a = await book.save(piece)
+    const b = await book.save(piece)
+    await Promise.all([
+      book.favorite(a.id, true),
+      book.favorite('demo', true),
+      book.record(b.id, 3, 1),
+    ])
+    await book.favorite(a.id, true)
+    await book.renamePiece(a.id, 'New name')
+    expect((await new Library(root).journal()).favorites).toEqual([a.id, 'demo'])
+    await book.use(join(root, 'other'))
+    expect((await book.journal()).favorites).toBeUndefined()
+    await book.use(join(root, 'Data'))
+    await book.favorite('demo', false)
+    expect((await book.journal()).favorites).toEqual([a.id])
+    await book.remove(a.id)
+    const after = await new Library(root).journal()
+    expect(after.favorites).toEqual([])
+    expect(after.playback[b.id].seconds).toBe(3)
+    expect(() => book.favorite('../bad', true)).toThrow()
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('a printed fingering choice survives restart per piece without rewriting or rescanning originals', async () => {
   await mkdir('.studio', { recursive: true })
   const root = await mkdtemp(resolve('.studio/printed-test-'))

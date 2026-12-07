@@ -86,7 +86,28 @@ function Requirements({
                 ? labels.partial
                 : undefined,
         )}
-      {row(labels.disk, fit.bytes, disk, fit.diskFit)}
+      <div className="disk-info">
+        <div>
+          <span>{labels.modelSize}</span>
+          <span>{bytes(total(model), t)}</span>
+        </div>
+        <div>
+          <span>{fit.bytes ? labels.left : labels.downloadStatus}</span>
+          {fit.bytes ? (
+            <span>{fit.bytes < 1024 ** 2 ? '<1 ' + labels.mib : bytes(fit.bytes, t)}</span>
+          ) : (
+            <span className="pack-downloaded">
+              <Check />
+              {labels.downloaded}
+            </span>
+          )}
+        </div>
+        <div data-fit={fit.diskFit}>
+          <span>{labels.disk}</span>
+          <span>{disk === undefined ? '—' : bytes(disk, t)}</span>
+          {!!fit.bytes && <b>{labels[fit.diskFit]}</b>}
+        </div>
+      </div>
     </div>
   )
   const mode = labels[fit.mode]
@@ -190,7 +211,7 @@ function Pack({ model: m, s, t }: { model: Model; s: Status; t: Labels }) {
         ) : null}
       </div>
       <p>
-        {bytes(total(m), t)} · {t.installed} {bytes(present, t)} ·{' '}
+        {present > 0 && !installed(m, s) && t.installed + ' ' + bytes(present, t) + ' · '}
         {outdated
           ? t.old
           : ready
@@ -286,7 +307,7 @@ export function ModelManager({ t, automatic }: { t: Labels; automatic: boolean }
         {t.local}
       </h3>
       <p>{s.runtime ? t.note : t.noEngine}</p>
-      {automatic && (
+      {automatic && s.runtime && models.some((m) => m.id === s.active && installed(m, s)) && (
         <label className="setting">
           {t.autoReview}
           <input

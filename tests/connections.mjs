@@ -47,6 +47,10 @@ try {
   await find('.hit').first().waitFor()
   await settings()
   await providers()
+  await find('.setup-ai').waitFor()
+  assert.equal(await find('#provider').count(), 0)
+  await shot('ai-empty-chat')
+  await click('.setup-ai')
   const instruction = find('#chat-instruction')
   await instruction.fill('Unsaved chat instruction')
   const modelStatus = find('.local-model-status')
@@ -79,17 +83,30 @@ try {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1360, 920))
     await w.waitForFunction(() => innerWidth > 1000)
   }
-  await sendStatus(state)
   await click('[data-route=review]')
   assert.equal(await instruction.count(), 0)
-  await find('.providers [role=switch]').waitFor()
-  await modelStatus.filter({ hasText: initial }).waitFor()
+  await find('.auto-review input').waitFor()
+  await find('.provider-state[data-state=ready]').waitFor()
   await shot('provider-review')
+  await sendStatus(state)
+  await find('.setup-ai').waitFor()
+  assert.equal(await find('.auto-review').count(), 0)
+  assert.equal(await find('#provider').count(), 0)
+  await shot('ai-empty-review')
+  await click('.setup-ai')
+  await modelStatus.filter({ hasText: initial }).waitFor()
+  assert.equal(await find('.auto-review').count(), 0)
   await click('.open-models')
   await find('.models').waitFor()
+  assert.equal(await find('.models [role=switch]').count(), 0)
+  await sendStatus(installed)
+  await find('.pack-downloaded').first().waitFor()
+  await shot('ai-disk')
+  await sendStatus(state)
   await providers()
   assert.equal(await instruction.count(), 0)
   await click('[data-route=chat]')
+  await click('.setup-ai')
   assert.equal(await instruction.inputValue(), 'Unsaved chat instruction')
   assert.equal(await w.evaluate(() => localStorage.getItem('instruction')), null)
   console.log('Chat-only instruction, draft, model status and settings shortcut passed')
@@ -202,6 +219,7 @@ try {
   if (live) {
     await settings()
     await providers()
+    await click('.setup-ai')
     await find('#provider').selectOption('lmstudio')
     await find('#model-list').waitFor()
     await shot('lmstudio')
@@ -211,6 +229,7 @@ try {
       () => JSON.parse(localStorage.getItem('route.chat'))?.provider === 'lmstudio',
     )
     await click('[data-route=review]')
+    await click('.setup-ai')
     await find('#provider').selectOption('lmstudio')
     await find('#model-list').waitFor()
     await click('.save-provider')
@@ -243,6 +262,19 @@ try {
     globalThis.calls = []
     globalThis.fetch = async (url, init) => {
       globalThis.calls.push({ url, body: init.body })
+      if (url.includes('/api/v1/models')) {
+        if (globalThis.lmOffline) throw Error('Test server offline')
+        return Response.json({
+          models: [
+            {
+              key: 'test-local',
+              type: 'llm',
+              capabilities: { vision: true },
+              loaded_instances: globalThis.lmIdle ? [] : [{ id: 'local' }],
+            },
+          ],
+        })
+      }
       if (url.endsWith('/models')) return Response.json({ data: [{ id: 'test-model' }] })
       if (url.includes('generativelanguage.googleapis.com')) {
         const request = JSON.parse(init.body)
@@ -265,6 +297,28 @@ try {
   })
   await settings()
   await providers()
+  if (!live) {
+    await click('.setup-ai')
+    await app.evaluate(() => {
+      globalThis.lmOffline = true
+    })
+    await find('#provider').selectOption('lmstudio')
+    await find('.provider-state[data-state=unavailable]').waitFor()
+    await find('.providers [role=alert]').waitFor()
+    await shot('ai-lm-offline')
+    await app.evaluate(() => {
+      globalThis.lmOffline = false
+      globalThis.lmIdle = true
+    })
+    await click('.probe')
+    await find('.load-instance').waitFor()
+    await app.evaluate(() => {
+      globalThis.lmIdle = false
+    })
+    await click('.probe')
+    await click('.save-provider')
+    await find('.provider-state[data-state=ready]').waitFor()
+  }
   await find('#provider').selectOption('openai')
   await find('#provider-key').fill('test-session-value')
   await click('.probe')
@@ -298,7 +352,9 @@ try {
   await settings()
   await providers()
   await click('[data-route=review]')
+  if (!live) await click('.setup-ai')
   await find('#provider').selectOption('gemini')
+  assert.equal(await find('.auto-review').count(), 0)
   await find('#provider-key').fill('another-test-value')
   await click('.probe')
   await find('#model-list').waitFor()
@@ -356,6 +412,7 @@ try {
   await find('.send-confirmation [role=alert]').waitFor()
   await click('.send-confirmation .primary')
   await find('#provider-key').waitFor()
+  await find('.provider-state[data-state=unconfigured]').waitFor()
   await session()
   assert.equal(await find('.assistant textarea').inputValue(), 'Keep my question.')
   assert.deepEqual(errors, [])

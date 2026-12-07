@@ -38,7 +38,10 @@ async function open(first = false) {
   }
   await page.click('[data-nav=settings]')
   await page.click('[data-section=assistant]')
-  if (first) await page.selectOption('#provider', 'openai')
+  if (first) {
+    await page.click('.setup-ai')
+    await page.selectOption('#provider', 'openai')
+  }
   await page.waitForSelector('#provider-key:enabled')
   assert.equal(await page.inputValue('#provider'), 'openai')
 }
@@ -95,6 +98,7 @@ try {
   await page.fill('#provider-key', replacement)
   await save()
   await page.click('[data-route=review]')
+  await page.click('.setup-ai')
   await page.selectOption('#provider', 'openai')
   await page.waitForSelector('.forget-key')
   await checkHeader(replacement)

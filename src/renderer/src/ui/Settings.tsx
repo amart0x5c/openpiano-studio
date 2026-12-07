@@ -1,5 +1,4 @@
 import { MidiSettings } from './Midi'
-import { external } from '../../../shared/providers'
 import { ProviderEditor, useProviders } from './Providers'
 import type { Role } from '../../../shared/providers'
 import { ModelManager } from './Models'
@@ -222,42 +221,43 @@ export function Settings({
                 role={role}
                 select={selectRole}
                 openModels={() => pick('components')}
-              />
-              {role === 'chat' && (
-                <>
-                  <hr />
-                  <div className="instruction-editor">
-                    <label htmlFor="chat-instruction">{t.chatInstruction}</label>
-                    <p>{t.instructionHelp}</p>
-                    <textarea
-                      id="chat-instruction"
-                      spellCheck={false}
-                      value={draft}
-                      maxLength={maxInstructionLength}
-                      onChange={(e) => setDraft(e.target.value)}
-                    />
-                    <footer>
-                      <span>
-                        {draft.length} / {maxInstructionLength}
-                      </span>
-                      <button
-                        className="chip"
-                        onClick={() => saveInstruction(defaultInstruction)}
-                        disabled={saved === defaultInstruction && draft === saved}
-                      >
-                        {t.restoreInstruction}
-                      </button>
-                      <button
-                        className="primary"
-                        onClick={() => saveInstruction(draft.trim())}
-                        disabled={!draft.trim() || draft.trim() === saved}
-                      >
-                        {t.saveChanges}
-                      </button>
-                    </footer>
-                  </div>
-                </>
-              )}
+              >
+                {role === 'chat' && (
+                  <>
+                    <hr />
+                    <div className="instruction-editor">
+                      <label htmlFor="chat-instruction">{t.chatInstruction}</label>
+                      <p>{t.instructionHelp}</p>
+                      <textarea
+                        id="chat-instruction"
+                        spellCheck={false}
+                        value={draft}
+                        maxLength={maxInstructionLength}
+                        onChange={(e) => setDraft(e.target.value)}
+                      />
+                      <footer>
+                        <span>
+                          {draft.length} / {maxInstructionLength}
+                        </span>
+                        <button
+                          className="chip"
+                          onClick={() => saveInstruction(defaultInstruction)}
+                          disabled={saved === defaultInstruction && draft === saved}
+                        >
+                          {t.restoreInstruction}
+                        </button>
+                        <button
+                          className="primary"
+                          onClick={() => saveInstruction(draft.trim())}
+                          disabled={!draft.trim() || draft.trim() === saved}
+                        >
+                          {t.saveChanges}
+                        </button>
+                      </footer>
+                    </div>
+                  </>
+                )}
+              </ProviderEditor>
             </>
           )}
           {section === 'midi' && <MidiSettings t={t} lang={noteLang} />}
@@ -304,7 +304,7 @@ export function Settings({
           )}
           {section === 'components' && (
             <>
-              <ModelManager t={t.ai} automatic={!external(routes.review)} />
+              <ModelManager t={t.ai} automatic={routes.review.provider === 'builtin'} />
               <hr />
               <div className="component">
                 <ScanLine />
@@ -361,7 +361,6 @@ export function Settings({
           {section === 'credits' && (
             <div className="notices">
               <strong>OpenPiano Studio · {info.version}</strong>
-              <p>{t.licenseNote}</p>
               <hr />
               <p>Uses homr (https://github.com/liebharc/homr), licensed under AGPL-3.0</p>
               <p>

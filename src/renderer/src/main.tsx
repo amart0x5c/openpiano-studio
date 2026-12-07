@@ -8,7 +8,6 @@ import {
   BookOpen,
   CheckCircle2,
   ChevronRight,
-  Music2,
   Piano,
   Plus,
   Settings2,
@@ -18,10 +17,11 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Trash2,
-  Pencil,
 } from 'lucide-react'
 import { Settings, loadPreferences, type Configure } from './ui/Settings'
 import { Activity } from './ui/Activity'
+import { Library } from './ui/Library'
+import { Mark } from './ui/Mark'
 import type { Exercise, Journal } from '../../shared/studio'
 import { setVolume, setClickVolume } from './music/sound'
 import '@fontsource-variable/manrope'
@@ -39,19 +39,6 @@ import image from '../../../docs/research/piano.png'
 
 const demoPiece = { title: 'First Light', pages: [{ xml, image }] }
 type DialogKind = 'welcome' | 'import' | 'delete-piece' | 'rename-piece' | null
-
-function Mark() {
-  return (
-    <svg className="mark" viewBox="0 0 44 44" aria-hidden="true">
-      <rect width="44" height="44" rx="13" fill="currentColor" />
-      <g fill="white">
-        <path d="M8 21 30 8.7q2.8-1.6 3.8 1.3l2.1 8.3q.5 2-1.5 2H19l-4.8 2H8z" />
-        <path d="M8 24h28v6q0 2-2 2h-1v3h-2v-3H13v3h-2v-3h-1q-2 0-2-2z" />
-      </g>
-      <path d="M13 24v4m4-4v4m7-4v4m4-4v4m4-4v4" stroke="currentColor" strokeWidth="2" />
-    </svg>
-  )
-}
 
 const destinations = [
   ['library', BookOpen],
@@ -97,7 +84,6 @@ function App({
   const [target, setTarget] = useState<Entry>()
   const [name, setName] = useState('')
   const [displayTitle, setDisplayTitle] = useState(music.title)
-  const menu = useRef<HTMLDivElement>(null)
   const [saving, setSaving] = useState(false)
   const [focus, setFocus] = useState(false)
   const [piece, setPiece] = useState<Piece>(music)
@@ -196,7 +182,6 @@ function App({
     }
   }
   function editEntry(entry: Entry, kind: 'rename-piece' | 'delete-piece') {
-    menu.current?.hidePopover()
     setError('')
     setTarget(entry)
     setName(entry.title)
@@ -343,6 +328,7 @@ function App({
                           onClick={() => setMode(id)}
                         >
                           {t[id]}
+                          {id === 'perform' && <small>{t.soon}</small>}
                         </button>
                       ))}
                     </div>
@@ -376,76 +362,20 @@ function App({
                 />
               </div>
               {section === 'library' && (
-                <main className="library page-content">
-                  <h1>{t.library}</h1>
-                  {[{ id: 'demo', title: t.demo, date: 0, pageCount: 1 }, ...entries].map((e) => (
-                    <div
-                      className="library-entry"
-                      key={e.id}
-                      onContextMenu={(event) => {
-                        if (e.id === 'demo') return
-                        event.preventDefault()
-                        setTarget(e)
-                        const popup = menu.current!
-                        popup.showPopover()
-                        popup.style.left =
-                          Math.min(event.clientX, innerWidth - popup.offsetWidth - 8) + 'px'
-                        popup.style.top =
-                          Math.min(event.clientY, innerHeight - popup.offsetHeight - 8) + 'px'
-                        popup.querySelector('button')?.focus()
-                      }}
-                    >
-                      <button className="open-piece" onClick={() => reopen(e.id)}>
-                        {e.id === 'demo' ? <Mark /> : <Music2 />}
-                        <div>
-                          {e.title}
-                          <small>
-                            {e.id === 'demo'
-                              ? t.example
-                              : new Date(e.date).toLocaleDateString(lang) +
-                                ' · ' +
-                                e.pageCount +
-                                ' ' +
-                                t.pages}
-                          </small>
-                        </div>
-                        {pieceId === e.id && <span className="tag">{t.resume}</span>}
-                        <ChevronRight />
-                      </button>
-                      {e.id !== 'demo' && (
-                        <>
-                          <button
-                            className="edit-piece"
-                            title={t.renamePiece}
-                            aria-label={t.renamePiece + ' · ' + e.title}
-                            onClick={() => editEntry(e, 'rename-piece')}
-                          >
-                            <Pencil />
-                          </button>
-                          <button
-                            className="remove-piece"
-                            title={t.deletePiece}
-                            aria-label={t.deletePiece + ' · ' + e.title}
-                            onClick={() => editEntry(e, 'delete-piece')}
-                          >
-                            <Trash2 />
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  ))}
-                  <div className="library-menu" popover="auto" ref={menu}>
-                    <button onClick={() => target && editEntry(target, 'rename-piece')}>
-                      <Pencil />
-                      {t.renamePiece}
-                    </button>
-                    <button onClick={() => target && editEntry(target, 'delete-piece')}>
-                      <Trash2 />
-                      {t.deletePiece}
-                    </button>
-                  </div>
-                  {!entries.length && <p>{t.empty}</p>}
-                </main>
+                <Library
+                  {...{ entries, pieceId, t, lang }}
+                  favorites={journal.favorites}
+                  open={reopen}
+                  edit={editEntry}
+                  favorite={async (id, enabled) => {
+                    try {
+                      setJournal(await window.studio.favorite(id, enabled))
+                      setError('')
+                    } catch {
+                      reportError()
+                    }
+                  }}
+                />
               )}
               {(section === 'exercises' || section === 'progress') && (
                 <Activity
