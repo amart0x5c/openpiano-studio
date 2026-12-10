@@ -120,6 +120,12 @@ async function list(route: Route, key: string, signal: AbortSignal): Promise<Pro
 }
 
 export class Providers {
+  private probes = new AbortController()
+  cancelProbes() {
+    this.probes.abort()
+    this.probes = new AbortController()
+  }
+
   private session = new Map<string, string>()
   constructor(private files?: ProviderKeyFiles) {}
 
@@ -158,7 +164,10 @@ export class Providers {
     token?: string,
     remember = true,
   ): Promise<ProviderResult> {
-    const signal = AbortSignal.timeout(action === 'load' ? 180000 : 15000)
+    const signal = AbortSignal.any([
+      this.probes.signal,
+      AbortSignal.timeout(action === 'load' ? 180000 : 15000),
+    ])
     try {
       const id = this.keyId(route)
       if (action === 'forget') {

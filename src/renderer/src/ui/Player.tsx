@@ -1,3 +1,4 @@
+import { useProviders } from './Providers'
 import { HandControls } from '../hands/HandControls'
 import { Hands } from '../hands/Hands'
 import { useFingering } from '../hands/useFingering'
@@ -103,6 +104,11 @@ export function Player({
   const [chat, onChat] = useState(false)
   const [guide, setGuide] = useState<Sign>()
   const review = useReview(piece, pieceId, t, paused)
+  const { chatEnabled } = useProviders()
+  const showAI = chatEnabled || review.available
+  useEffect(() => {
+    if (!showAI) onChat(false)
+  }, [showAI])
   const score = useMemo(() => {
     const s = parsePiece(review.corrected)
     if (demo)
@@ -667,19 +673,22 @@ export function Player({
             ))}
         </div>
         <div className="controls">
-          <button
-            className="assistant-toggle"
-            aria-pressed={chat}
-            title={t.ai.assistant}
-            onClick={() => onChat(!chat)}
-          >
-            <MessageCircle />
-            <span>{t.ai.assistant}</span>
-            {!!review.checking && <i className="busy-dot" />}
-            {!!review.saved?.items.some((i) => i.decision !== 'dismissed') && (
-              <b>{review.saved.items.filter((i) => i.decision !== 'dismissed').length}</b>
-            )}
-          </button>
+          {showAI && (
+            <button
+              className="assistant-toggle"
+              aria-pressed={chat}
+              title={chatEnabled ? t.ai.assistant : t.ai.reviewSwitch}
+              onClick={() => onChat(!chat)}
+            >
+              <MessageCircle />
+              <span>{chatEnabled ? t.ai.assistant : t.ai.reviewSwitch}</span>
+              {!!review.checking && <i className="busy-dot" />}
+              {review.available &&
+                !!review.saved?.items.some((i) => i.decision !== 'dismissed') && (
+                  <b>{review.saved.items.filter((i) => i.decision !== 'dismissed').length}</b>
+                )}
+            </button>
+          )}
           <button
             className="name-toggle"
             title={t.showNames}
@@ -788,7 +797,7 @@ export function Player({
         viewport={viewport}
         setZoom={setZoom}
         {...{ score, zoom, view, lang, playing, selected, signs, currentRests, t, demo }}
-        chat={chat}
+        chat={showAI && chat}
         onChat={onChat}
         review={review}
         title={demo ? t.demo : title}

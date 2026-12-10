@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { FolderOpen, Download, Check, Copy, Cpu, X, Trash2 } from 'lucide-react'
 import { models, url, type Status, type Model, type Action } from '../../../shared/ai'
 import { estimate, GiB, type Fit } from '../../../shared/resources'
@@ -24,19 +24,19 @@ export function useModels() {
   }, [])
   return state
 }
-const bytes = (n: number, t: Labels) =>
+export const bytes = (n: number, t: Labels) =>
   n >= GiB
     ? (n / GiB).toLocaleString(t.resources.locale, { maximumFractionDigits: 2 }) +
       ' ' +
       t.resources.gib
     : Math.round(n / 1024 ** 2) + ' ' + t.resources.mib
-const total = (m: Model) => m.files.reduce((n, f) => n + f.bytes, 0)
+export const total = (m: Model) => m.files.reduce((n, f) => n + f.bytes, 0)
 export function installed(m: Model, s: Status) {
   return m.files.every((f) => s.files[f.filename]?.size === f.bytes)
 }
 const run = (action: Action, id?: string) => void window.studio.manage(action, id)
 type Labels = Strings['ai']
-function Requirements({
+export function Requirements({
   model,
   s,
   t,
@@ -152,39 +152,31 @@ function Transfer({ s, t }: { s: Status; t: Labels }) {
     </div>
   )
 }
-export function FirstModel({ t, close }: { t: Labels; close: () => void }) {
-  const state = useModels(),
-    [choice, setChoice] = useState('')
-  if (!state?.runtime) return null
-  const current = choice || state.recommended || 'ministral'
-  const model = models.find((m) => m.id === current)!
+export function occupied(s: Status) {
+  return Object.values(s.files).reduce((sum, f) => sum + f.size + f.partial, 0)
+}
+function onDisk(m: Model, s: Status) {
+  return m.files.some((f) => s.files[f.filename].size || s.files[f.filename].partial)
+}
+
+export function ModelSummary({ t, openModels }: { t: Labels; openModels: () => void }) {
+  const s = useModels()
+  if (!s) return null
   return (
-    <section className="first-ai">
-      <strong>{t.local}</strong>
-      <p>{t.why}</p>
-      <select value={current} onChange={(e) => setChoice(e.target.value)} aria-label={t.local}>
-        {models.map((m) => (
-          <option key={m.id} value={m.id}>
-            {m.name} · {bytes(total(m), t)}
-            {m.id === state.recommended ? ' · ' + t.recommend : ''}
-          </option>
-        ))}
-      </select>
-      <Requirements model={model} s={state} t={t} compact />
-      <button
-        className="start-model"
-        disabled={estimate(model, state).diskFit === 'low'}
-        onClick={() => {
-          run(installed(model, state) ? 'use' : 'download', current)
-          close()
-        }}
-      >
-        {installed(model, state) ? <Check /> : <Download />}
-        {installed(model, state) ? t.startReady : t.run}
+    <div className="model-summary">
+      <div>
+        <strong>{t.catalogModels}</strong>
+        <p>
+          {t.packs} · {models.filter((m) => installed(m, s)).length} · {bytes(occupied(s), t)}
+        </p>
+      </div>
+      <button className="chip open-models" onClick={openModels}>
+        {t.manager}
       </button>
-    </section>
+    </div>
   )
 }
+
 function Pack({ model: m, s, t }: { model: Model; s: Status; t: Labels }) {
   const [copied, set] = useState('')
   const [confirm, ask] = useState(false)
@@ -198,7 +190,7 @@ function Pack({ model: m, s, t }: { model: Model; s: Status; t: Labels }) {
   const outdated = !!s.revisions[m.id] && s.revisions[m.id] !== m.revision
   const local = installed(m, s) && s.error !== 'invalidFiles' && !outdated
   return (
-    <article className={'ai-pack' + (active ? ' current' : '')}>
+    <article data-model={m.id} className={'ai-pack' + (active ? ' current' : '')}>
       <div className="pack-head">
         <strong>{m.name}</strong>
         {active ? (
@@ -210,8 +202,16 @@ function Pack({ model: m, s, t }: { model: Model; s: Status; t: Labels }) {
           <span>{t.recommend}</span>
         ) : null}
       </div>
+      <p className="pack-description">
+        {m.id === 'gemma26'
+          ? t.large
+          : m.id === 'ministral' || m.id === 'gemma'
+            ? t.small
+            : t.medium}
+      </p>
       <p>
-        {present > 0 && !installed(m, s) && t.installed + ' ' + bytes(present, t) + ' · '}
+        {s.loaded === m.id && t.inMemory + ' · ' + (s.device === 'Vulkan' ? 'GPU' : 'CPU') + ' · '}
+        {present > 0 && t.installed + ' ' + bytes(present, t) + ' · '}
         {outdated
           ? t.old
           : ready
@@ -234,17 +234,18 @@ function Pack({ model: m, s, t }: { model: Model; s: Status; t: Labels }) {
             {local ? t.use : outdated ? t.update : present ? t.downloadMore : t.download}
           </button>
         )}
-        {active && (
-          <button className="chip" disabled={busy} onClick={() => run('disable')}>
-            {t.off}
+        {s.loaded === m.id && (
+          <button className="chip" onClick={() => run('unload')}>
+            {t.unload}
           </button>
         )}
-        <button className="chip" disabled={busy} onClick={() => run('verify', m.id)}>
+        <button className="chip" disabled={busy || !present} onClick={() => run('verify', m.id)}>
           {t.verify}
         </button>
         {!!present && (
-          <button disabled={busy} title={t.remove} onClick={() => ask(true)}>
+          <button disabled={busy} className="remove-model" onClick={() => ask(true)}>
             <Trash2 />
+            {t.remove}
           </button>
         )}
       </div>
@@ -297,72 +298,97 @@ function Pack({ model: m, s, t }: { model: Model; s: Status; t: Labels }) {
     </article>
   )
 }
-export function ModelManager({ t, automatic }: { t: Labels; automatic: boolean }) {
+export function ModelManager({ t, close }: { t: Labels; close: () => void }) {
   const s = useModels()
-  if (!s) return null
+  const ref = useRef<HTMLDialogElement>(null)
+  const [catalog, showCatalog] = useState<boolean>()
+  useEffect(() => {
+    ref.current?.showModal()
+  }, [])
+  const available = s ? models.filter((m) => onDisk(m, s)) : []
+  const browse = catalog ?? !available.length
+  const packs = browse
+    ? [...models].sort((a, b) => Number(b.id === s?.recommended) - Number(a.id === s?.recommended))
+    : available
   return (
-    <section className="models">
-      <h3>
-        <Cpu />
-        {t.local}
-      </h3>
-      <p>{s.runtime ? t.note : t.noEngine}</p>
-      {automatic && s.runtime && models.some((m) => m.id === s.active && installed(m, s)) && (
-        <label className="setting">
-          {t.autoReview}
-          <input
-            type="checkbox"
-            role="switch"
-            checked={s.autoReview}
-            disabled={!!s.progress}
-            onChange={() => run(s.autoReview ? 'pauseReview' : 'resumeReview')}
-          />
-        </label>
-      )}
-      <div className="pack-head">
-        <span>llama.cpp · b13525</span>
-        <select
-          aria-label={t.local}
-          disabled={!!s.progress}
-          value={s.cpu ? 'cpu' : 'auto'}
-          onChange={(e) => run(e.target.value === 'cpu' ? 'cpu' : 'auto')}
-        >
-          <option value="auto">{t.auto}</option>
-          <option value="cpu">{t.cpu}</option>
-        </select>
-      </div>
-      {s.active && (
-        <p className="device-status" role="status">
-          {s.device ? (
-            <>
-              <strong>{s.device === 'CPU' ? 'CPU' : 'GPU · Vulkan'}</strong>
-              {s.gpuName && ' · ' + s.gpuName}
-            </>
-          ) : (
-            t.idle
-          )}
-        </p>
-      )}
-      <div className="folder">
-        <div>
-          <strong>{t.installedAi}</strong>
-          <span>{s.folder}</span>
-        </div>
-        <button title={t.folder} onClick={() => run('folder')}>
-          <FolderOpen />
+    <dialog ref={ref} className="models" aria-labelledby="model-heading" onCancel={close}>
+      <div className="manager-head">
+        <h3 id="model-heading">
+          <Cpu />
+          {t.manager}
+        </h3>
+        <button aria-label={t.closeManager} onClick={close}>
+          <X />
         </button>
       </div>
-      <p>{t.activeHint}</p>
-      {!s.cpu && s.resources.gpu && (
-        <p className="detected">
-          {t.resources.detected} · {s.resources.gpu.name}
-        </p>
+      {s && (
+        <>
+          <p>{s.runtime ? t.note : t.noEngine}</p>
+          <div className="storage-totals">
+            <div>
+              {t.spaceUsed}
+              <strong>{bytes(occupied(s), t)}</strong>
+            </div>
+            <div>
+              {t.resources.disk}
+              <strong>{s.resources.disk === undefined ? '—' : bytes(s.resources.disk, t)}</strong>
+            </div>
+          </div>
+          <div className="pack-head">
+            <span>llama.cpp · b13525</span>
+            <select
+              aria-label={t.local}
+              disabled={!!s.progress}
+              value={s.cpu ? 'cpu' : 'auto'}
+              onChange={(e) => run(e.target.value === 'cpu' ? 'cpu' : 'auto')}
+            >
+              <option value="auto">{t.auto}</option>
+              <option value="cpu">{t.cpu}</option>
+            </select>
+          </div>
+          {s.active && (
+            <p className="device-status" role="status">
+              {s.device ? (
+                <>
+                  <strong>{s.device === 'CPU' ? 'CPU' : 'GPU · Vulkan'}</strong>
+                  {s.gpuName && ' · ' + s.gpuName}
+                </>
+              ) : (
+                t.idle
+              )}
+            </p>
+          )}
+          <div className="folder">
+            <div>
+              <strong>{t.installedAi}</strong>
+              <span>{s.folder}</span>
+            </div>
+            <button title={t.folder} onClick={() => run('folder')}>
+              <FolderOpen />
+            </button>
+          </div>
+          <p>{t.activeHint}</p>
+          {!s.cpu && s.resources.gpu && (
+            <p className="detected">
+              {t.resources.detected} · {s.resources.gpu.name}
+            </p>
+          )}
+          <Transfer s={s} t={t} />
+          <div className="model-tabs">
+            <button aria-pressed={!browse} onClick={() => showCatalog(false)}>
+              {t.onDevice} · {available.length}
+            </button>
+            <button aria-pressed={browse} onClick={() => showCatalog(true)}>
+              {t.catalog} · {models.length}
+            </button>
+          </div>
+          {!browse && !available.length && <p>{t.emptyPacks}</p>}
+          {packs.map((model) => (
+            <Pack key={model.id} model={model} t={t} s={s} />
+          ))}
+        </>
       )}
-      <Transfer s={s} t={t} />
-      {models.map((model) => (
-        <Pack key={model.id} model={model} t={t} s={s} />
-      ))}
-    </section>
+    </dialog>
   )
 }
 export function ModelActivity({ t }: { t: Labels }) {

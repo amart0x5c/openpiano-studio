@@ -1,3 +1,4 @@
+import { useProviders } from './Providers'
 import { useCallback, useEffect, useRef, useState, useMemo, useLayoutEffect, memo } from 'react'
 import type { ReactNode, Dispatch, SetStateAction, PointerEvent } from 'react'
 import type { Viewport } from './session'
@@ -682,6 +683,7 @@ function Panel({
 }
 
 export function ScoreView(p: Props & { lang: Lang }) {
+  const { chatEnabled } = useProviders()
   const { guide, setGuide } = p
   const [region, setRegion] = useState<Region>()
   const root = useRef<HTMLElement>(null)
@@ -793,10 +795,12 @@ export function ScoreView(p: Props & { lang: Lang }) {
               </small>
             </>
           )}
-          <button className="ask-sign" onClick={() => p.onChat(true)}>
-            <MessageCircle />
-            {p.t.signs.ask}
-          </button>
+          {chatEnabled && (
+            <button className="ask-sign" onClick={() => p.onChat(true)}>
+              <MessageCircle />
+              {p.t.signs.ask}
+            </button>
+          )}
         </aside>
       )}
       {p.roll}

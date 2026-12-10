@@ -1,5 +1,5 @@
 import type { Route, ProviderAction, ProviderResult } from './providers'
-import type { Action, Status, Request, Answer } from './ai'
+import type { AiSwitch, Action, Status, Request, Answer } from './ai'
 // Original image coordinates. A candidate becomes a fingering only after score matching.
 export type PrintedDigit = [
   x: number,
@@ -23,6 +23,8 @@ export type StudioInfo = {
   workspace: string
   engine: boolean
   enginePath: string
+  assistantPath: string
+  assistantBytes?: number
   engineBytes?: number
   fingeringBytes?: number
   fingeringPath: string
@@ -64,6 +66,7 @@ export interface Studio {
     key?: string,
     remember?: boolean,
   ): Promise<ProviderResult>
+  aiPreference(key: AiSwitch, enabled: boolean): Promise<void>
   aiStatus(): Promise<Status>
   onStatus(update: (s: Status) => void): () => void
   manage(action: Action, id?: string): Promise<void>
@@ -82,7 +85,7 @@ export interface Studio {
   save(piece: Piece, scanFingering?: boolean): Promise<Entry>
   recognize(image: string): Promise<string>
   cancel(): Promise<void>
-  openFolder(which: 'workspace' | 'engine' | 'fingering' | 'root'): Promise<void>
+  openFolder(which: 'workspace' | 'engine' | 'fingering' | 'assistant' | 'root'): Promise<void>
   chooseWorkspace(): Promise<StudioInfo>
 }
 declare global {

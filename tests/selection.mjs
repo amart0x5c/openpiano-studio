@@ -1,3 +1,4 @@
+import { startOffline } from './start.mjs'
 import { _electron as electron } from 'playwright-core'
 import { resolve } from 'node:path'
 import { rm } from 'node:fs/promises'
@@ -23,8 +24,8 @@ try {
   profile = await w.evaluate(() => window.studio.info())
   console.log('Version', profile.version)
   w.setDefaultTimeout(6000)
-  await find('.welcome .setting select').selectOption('uk')
-  await find('.welcome .primary').click()
+  await find('.welcome > .setting select').selectOption('uk')
+  await startOffline(w, true)
   await find('.hit').first().waitFor()
   const xml = `<score-partwise version="4.0">
   <part-list><score-part id="P1"><part-name>Study</part-name></score-part></part-list>

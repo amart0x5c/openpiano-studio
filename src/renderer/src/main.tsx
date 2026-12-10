@@ -1,13 +1,11 @@
 import { MidiInput } from './ui/Midi'
-import { ProviderSettings } from './ui/Providers'
+import { ProviderSettings, WelcomeAI } from './ui/Providers'
 import type { Role } from '../../shared/providers'
-import { Setup, FirstModel, ModelActivity } from './ui/Models'
+import { Setup, ModelActivity } from './ui/Models'
 import { useEffect, useState, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   BookOpen,
-  CheckCircle2,
-  ChevronRight,
   Piano,
   Plus,
   Settings2,
@@ -328,7 +326,6 @@ function App({
                           onClick={() => setMode(id)}
                         >
                           {t[id]}
-                          {id === 'perform' && <small>{t.soon}</small>}
                         </button>
                       ))}
                     </div>
@@ -473,20 +470,9 @@ function App({
                     </div>
                   </div>
                   <h2 id="dialog-heading">{t.welcome}</h2>
-                  <p>{t.intro}</p>
                   {language}
-                  <div className="ready">
-                    <CheckCircle2 />
-                    <div>
-                      <strong>{t.ready}</strong>
-                      <p>{info.engine ? t.includes : t.missing}</p>
-                    </div>
-                  </div>
-                  <FirstModel t={t.ai} close={close} />
-                  <button className="primary" onClick={close}>
-                    {t.ai.without}
-                    <ChevronRight />
-                  </button>
+                  {!info.engine && <p>{t.missing}</p>}
+                  <WelcomeAI t={t} close={close} />
                 </>
               )}
             </dialog>

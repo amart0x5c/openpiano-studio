@@ -7,7 +7,7 @@ export const providers = [
   'custom',
 ] as const
 export type Provider = (typeof providers)[number]
-export type Route = { provider: Provider; address: string; model: string }
+export type Route = { provider: Provider; address: string; model: string; vision?: boolean }
 export type Role = 'chat' | 'review'
 export type ProviderModel = { id: string; vision?: boolean; loaded?: boolean; instance?: string }
 export type ProviderAction = 'list' | 'load' | 'forget' | 'status' | 'saveKey'

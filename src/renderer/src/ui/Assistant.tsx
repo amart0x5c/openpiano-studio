@@ -1,8 +1,8 @@
 import { useProviders } from './Providers'
 import { external } from '../../../shared/providers'
-import { useState, useEffect, useContext, useRef, useMemo } from 'react'
+import { useState, useEffect, useRef, useMemo } from 'react'
 import { Send, X, RotateCcw, ScanEye, MessageCircle, Square, Settings2 } from 'lucide-react'
-import { Setup, useModels } from './Models'
+import { useModels } from './Models'
 import { Reply } from './Reply'
 import { SignDetails } from './SignDetails'
 import { context, excerpt, tieGuide } from '../music/context'
@@ -13,7 +13,6 @@ import type { Review } from './useReview'
 
 function Report({ r, t, locate }: { r: Review; t: Strings; locate: (bar: number) => void }) {
   const a = t.ai
-  const setup = useContext(Setup)
   const { configure } = useProviders()
   return (
     <div className="report">
@@ -24,13 +23,15 @@ function Report({ r, t, locate }: { r: Review; t: Strings; locate: (bar: number)
             <Square />
           </button>
         ) : (
-          <button className="chip check-scan" disabled={!r.saved || !r.ready} onClick={r.check}>
-            {r.nextPage
-              ? t.providers.resumePage + ' ' + (r.nextPage + 1)
-              : r.saved?.complete
-                ? a.restart
-                : a.review}
-          </button>
+          r.ready && (
+            <button className="chip check-scan" disabled={!r.saved} onClick={r.check}>
+              {r.nextPage
+                ? t.providers.resumePage + ' ' + (r.nextPage + 1)
+                : r.saved?.complete
+                  ? a.restart
+                  : a.review}
+            </button>
+          )
         )}
       </div>
       {!!r.checking && (
@@ -38,11 +39,7 @@ function Report({ r, t, locate }: { r: Review; t: Strings; locate: (bar: number)
           {t.page} {r.checking}
         </span>
       )}
-      {!r.ready && (
-        <button className="chip" onClick={setup}>
-          {a.setup}
-        </button>
-      )}
+      {!r.ready && !r.saved?.complete && <p>{t.ai.reviewSetupHint}</p>}
       {(!r.ready || r.error) && (
         <button className="chip" onClick={() => configure('review')}>
           {t.providers.settings}
@@ -126,19 +123,22 @@ export function Assistant({
   topic,
 }: Props) {
   const a = t.ai,
-    s = useModels(),
-    setup = useContext(Setup)
-  const { routes, configure, confirm } = useProviders()
+    s = useModels()
+  const { routes, configure, confirm, chatEnabled } = useProviders()
   const route = routes.chat
-  const ready = route.provider === 'builtin' ? !!s?.active : !!route.model
+  const ready = chatEnabled && (route.provider === 'builtin' ? !!s?.active : !!route.model)
   const [draft, write] = useState('')
   const [history, set] = useState<Message[]>([])
   const [full, whole] = useState(false)
   const [error, fail] = useState('')
   const [busy, wait] = useState(false)
-  const [result, report] = useState(false)
+  const [showReview, report] = useState(false)
+  const result = review.available && (showReview || !chatEnabled)
   const heading = result ? routes.review : route
-  useEffect(() => fail(''), [route])
+  useEffect(() => {
+    fail('')
+    cancel()
+  }, [route, chatEnabled])
   const [expanded, expand] = useState<Region>()
   const [crop, preview] = useState<{ region: Region; wider: boolean; url: string }>()
   const pending = useRef('')
@@ -195,7 +195,7 @@ export function Assistant({
   useEffect(() => {
     let live = true
     preview(undefined)
-    if (open && region)
+    if (chatEnabled && open && region)
       void excerpt(score.pages[region.page].image!, region, wider)
         .then((url) => {
           if (live) preview({ region, wider, url })
@@ -206,7 +206,7 @@ export function Assistant({
     return () => {
       live = false
     }
-  }, [open, region, score, wider])
+  }, [open, region, score, wider, chatEnabled])
   useEffect(() => {
     const panel = list.current
     if (!panel || !open) return
@@ -259,54 +259,58 @@ export function Assistant({
       }
     }
   }
-  if (!open) return null
+  if (!open || (!chatEnabled && !result)) return null
   const locked = busy || !ready || !!(region && !image)
   return (
     <aside className="assistant" aria-label={a.assistant}>
       <div className="assistant-head">
         <MessageCircle />
-        <strong>{a.assistant}</strong>
+        <strong>{chatEnabled ? a.assistant : a.reviewSwitch}</strong>
         {heading.provider === 'builtin' && s?.device && (
           <span className="device-badge" title={[s.device, s.gpuName].filter(Boolean).join(' · ')}>
             {s.device === 'Vulkan' ? 'GPU' : 'CPU'}
           </span>
         )}
-        <button title={a.new} onClick={clear}>
-          <RotateCcw />
-        </button>
+        {!result && (
+          <button title={a.new} onClick={clear}>
+            <RotateCcw />
+          </button>
+        )}
         <button title={t.close} onClick={close}>
           <X />
         </button>
       </div>
-      <div className="scope">
-        <button
-          aria-pressed={!scope && !result}
-          onClick={() => {
-            whole(true)
-            report(false)
-          }}
-        >
-          {a.whole}
-        </button>
-        {selected && (
+      {chatEnabled && (
+        <div className="scope">
           <button
-            aria-pressed={!!scope && !result}
+            aria-pressed={!scope && !result}
             onClick={() => {
-              whole(false)
+              whole(true)
               report(false)
             }}
           >
-            {a.selection}
+            {a.whole}
           </button>
-        )}
-        {review.available && (
-          <button title={a.reviewTitle} aria-pressed={result} onClick={() => report(true)}>
-            <ScanEye />
-            {a.see}
-            {review.saved?.items.length ? ' · ' + review.saved.items.length : ''}
-          </button>
-        )}
-      </div>
+          {selected && (
+            <button
+              aria-pressed={!!scope && !result}
+              onClick={() => {
+                whole(false)
+                report(false)
+              }}
+            >
+              {a.selection}
+            </button>
+          )}
+          {review.available && (
+            <button title={a.reviewTitle} aria-pressed={result} onClick={() => report(true)}>
+              <ScanEye />
+              {a.see}
+              {review.saved?.items.length ? ' · ' + review.saved.items.length : ''}
+            </button>
+          )}
+        </div>
+      )}
       {heading.provider !== 'builtin' && (
         <button
           className="provider-line"
@@ -357,11 +361,8 @@ export function Assistant({
             {!ready ? (
               <>
                 <p>{s?.progress ? a[s.progress.phase] : a.notReady}</p>
-                <button className="chip" onClick={setup}>
-                  <Settings2 />
-                  {a.setup}
-                </button>
                 <button className="chip" onClick={() => configure('chat')}>
+                  <Settings2 />
                   {t.providers.settings}
                 </button>
               </>

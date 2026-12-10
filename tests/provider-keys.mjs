@@ -1,3 +1,4 @@
+import { startOffline } from './start.mjs'
 // Exercise real Windows safeStorage across process restarts, using a disposable profile.
 import { _electron as electron } from 'playwright-core'
 import assert from 'node:assert/strict'
@@ -33,13 +34,13 @@ async function open(first = false) {
   page.setDefaultTimeout(12000)
   assert.equal((await page.evaluate(() => window.studio.info())).root, root)
   if (first) {
-    await page.selectOption('.welcome .setting select', 'uk')
-    await page.click('.welcome .primary')
+    await page.selectOption('.welcome > .setting select', 'uk')
+    await startOffline(page)
   }
   await page.click('[data-nav=settings]')
   await page.click('[data-section=assistant]')
   if (first) {
-    await page.click('.setup-ai')
+    await page.click('#ai-enabled')
     await page.selectOption('#provider', 'openai')
   }
   await page.waitForSelector('#provider-key:enabled')
@@ -97,11 +98,13 @@ try {
   await checkHeader(token)
   await page.fill('#provider-key', replacement)
   await save()
-  await page.click('[data-route=review]')
-  await page.click('.setup-ai')
-  await page.selectOption('#provider', 'openai')
-  await page.waitForSelector('.forget-key')
-  await checkHeader(replacement)
+  await page.click('.advanced-ai summary')
+  await page.check('#separate-review')
+  await page.waitForSelector('.review-provider .forget-key')
+  await page.click('.review-provider .probe')
+  await page.waitForSelector('#review-model-list')
+  assert.equal(await app.evaluate(() => globalThis.testHeader), 'Bearer ' + replacement)
+  await page.uncheck('#separate-review')
   await close()
   await checkProfile()
   console.log('Key persistence, replacement and sharing across app restarts on Windows passed')

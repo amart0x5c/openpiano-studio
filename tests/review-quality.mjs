@@ -1,3 +1,4 @@
+import { startOffline } from './start.mjs'
 // Optional offline measurement, not a CI pass/fail test. Run after building
 // the portable app and installing both model pairs in .studio/Models/Assistant.
 import assert from 'node:assert/strict'
@@ -170,8 +171,8 @@ try {
   profile = await w.evaluate(() => window.studio.info())
   assert.equal(profile.root, expectedRoot)
   console.log('Preview', profile.version)
-  await w.locator('.welcome .setting select').selectOption('en')
-  await w.locator('.welcome .primary').click()
+  await w.locator('.welcome > .setting select').selectOption('en')
+  await startOffline(w, true)
   await w.locator('.hit').first().waitFor()
   const cases = await prepare(w)
   const state = await w.evaluate(() => window.studio.aiStatus())

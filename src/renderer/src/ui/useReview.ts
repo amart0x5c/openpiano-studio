@@ -6,15 +6,23 @@ import { applyReview, findings, type Finding, type ReviewData } from '../music/r
 import { parsePiece } from '../music/score'
 import type { Piece } from '../../../shared/studio'
 import type { Strings } from '../i18n'
-import { useModels } from './Models'
+import { installed } from './Models'
+import { models as catalog } from '../../../shared/ai'
 
 const locale = (t: Strings) => t.nativeName
 const empty: ReviewData = { complete: false, items: [] }
 export function useReview(piece: Piece, id: string, t: Strings, paused: boolean) {
-  const models = useModels()
-  const { routes, confirm } = useProviders()
+  const { routes, confirm, status: models, reviewEnabled } = useProviders()
   const route = routes.review
-  const ready = route.provider === 'builtin' ? !!models?.active : !!route.model
+  const pack = catalog.find((m) => m.id === route.model)
+  const ready =
+    reviewEnabled &&
+    route.vision !== false &&
+    (route.provider === 'builtin'
+      ? route.model
+        ? !!(pack && models?.runtime && installed(pack, models))
+        : !!models?.active
+      : !!route.model)
   const remote = external(route)
   const [saved, set] = useState<ReviewData>()
   const [checking, show] = useState(0)
@@ -173,13 +181,13 @@ export function useReview(piece: Piece, id: string, t: Strings, paused: boolean)
       }
     }
   }
-  const builtinId = route.provider === 'builtin' ? models?.active : undefined
+  const builtinId = route.provider === 'builtin' ? route.model || models?.active : undefined
   useEffect(() => {
     progress.current = { next: 0, items: [] }
     attempted.current = false
     fail('')
     return cancel
-  }, [route, builtinId])
+  }, [route, builtinId, reviewEnabled])
   useEffect(() => {
     if (
       saved &&
@@ -205,7 +213,7 @@ export function useReview(piece: Piece, id: string, t: Strings, paused: boolean)
       })
   }
   return {
-    available,
+    available: available && reviewEnabled,
     ready,
     nextPage: progress.current.next,
     corrected,

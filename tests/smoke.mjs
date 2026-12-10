@@ -1,3 +1,4 @@
+import { startOffline } from './start.mjs'
 import { _electron as electron } from 'playwright-core'
 import { resolve } from 'node:path'
 import assert from 'node:assert/strict'
@@ -45,11 +46,11 @@ try {
   const capture = async (name) => {
     if (process.argv.includes('--capture')) await w.screenshot({ path: '.studio/' + name + '.png' })
   }
-  await find('.welcome .setting select').selectOption('uk')
+  await find('.welcome > .setting select').selectOption('uk')
   profile = await w.evaluate(() => window.studio.info())
   console.log('Offline engine', profile.engine, profile.version)
   await capture('first')
-  await click('.welcome .primary')
+  await startOffline(w)
   await find('.hit').first().waitFor()
   assert.equal(await find('.hit').count(), 96)
   assert.notEqual(
@@ -128,7 +129,8 @@ try {
   }
   assert.ok(await find('[data-mode=train]').isEnabled())
   await checkDisabled('[data-mode=perform]')
-  assert.ok(await find('[data-mode=perform] small').isVisible())
+  assert.equal(await find('[data-mode=perform] small').count(), 0)
+  assert.equal(await find('.assistant-toggle').count(), 0)
   assert.equal(await find('[data-nav=exercises]').isEnabled(), true)
   assert.equal(await find('[data-nav=session]').getAttribute('aria-pressed'), 'true')
   assert.equal(await find('[data-mode=study]').getAttribute('aria-pressed'), 'true')

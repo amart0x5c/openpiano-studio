@@ -1,3 +1,4 @@
+import { startOffline } from './start.mjs'
 // Run --lmstudio only with a local vision model already loaded on the standard port.
 import { _electron as electron } from 'playwright-core'
 import { resolve } from 'node:path'
@@ -42,15 +43,19 @@ try {
     throw Error('Review never finished')
   }
   profile = await w.evaluate(() => window.studio.info())
-  await find('.welcome .setting select').selectOption('uk')
-  await click('.welcome .primary')
+  await find('.welcome > .setting select').selectOption('uk')
+  await startOffline(w)
   await find('.hit').first().waitFor()
   await settings()
   await providers()
-  await find('.setup-ai').waitFor()
+  assert.equal(await find('#ai-enabled').isChecked(), false)
   assert.equal(await find('#provider').count(), 0)
-  await shot('ai-empty-chat')
-  await click('.setup-ai')
+  await shot('ai-off')
+  await click('.open-models')
+  await find('.models').waitFor()
+  await w.keyboard.press('Escape')
+  await click('#ai-enabled')
+  await click('.instruction-options summary')
   const instruction = find('#chat-instruction')
   await instruction.fill('Unsaved chat instruction')
   const modelStatus = find('.local-model-status')
@@ -74,6 +79,7 @@ try {
   )
   await sendStatus({ ...installed, active: sample.id })
   await modelStatus.filter({ hasText: sample.name }).waitFor()
+  await click('.instruction-options summary')
   await shot('provider-local')
   if (process.argv.includes('--capture')) {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(910, 680))
@@ -83,30 +89,19 @@ try {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1360, 920))
     await w.waitForFunction(() => innerWidth > 1000)
   }
-  await click('[data-route=review]')
-  assert.equal(await instruction.count(), 0)
   await find('.auto-review input').waitFor()
   await find('.provider-state[data-state=ready]').waitFor()
-  await shot('provider-review')
   await sendStatus(state)
-  await find('.setup-ai').waitFor()
-  assert.equal(await find('.auto-review').count(), 0)
-  assert.equal(await find('#provider').count(), 0)
-  await shot('ai-empty-review')
-  await click('.setup-ai')
   await modelStatus.filter({ hasText: initial }).waitFor()
-  assert.equal(await find('.auto-review').count(), 0)
   await click('.open-models')
-  await find('.models').waitFor()
+  await find('.models .ai-pack').first().waitFor()
   assert.equal(await find('.models [role=switch]').count(), 0)
   await sendStatus(installed)
   await find('.pack-downloaded').first().waitFor()
   await shot('ai-disk')
   await sendStatus(state)
-  await providers()
-  assert.equal(await instruction.count(), 0)
-  await click('[data-route=chat]')
-  await click('.setup-ai')
+  await w.keyboard.press('Escape')
+  await click('.instruction-options summary')
   assert.equal(await instruction.inputValue(), 'Unsaved chat instruction')
   assert.equal(await w.evaluate(() => localStorage.getItem('instruction')), null)
   console.log('Chat-only instruction, draft, model status and settings shortcut passed')
@@ -219,7 +214,6 @@ try {
   if (live) {
     await settings()
     await providers()
-    await click('.setup-ai')
     await find('#provider').selectOption('lmstudio')
     await find('#model-list').waitFor()
     await shot('lmstudio')
@@ -228,14 +222,7 @@ try {
     await w.waitForFunction(
       () => JSON.parse(localStorage.getItem('route.chat'))?.provider === 'lmstudio',
     )
-    await click('[data-route=review]')
-    await click('.setup-ai')
-    await find('#provider').selectOption('lmstudio')
-    await find('#model-list').waitFor()
-    await click('.save-provider')
-    await w.waitForFunction(
-      () => JSON.parse(localStorage.getItem('route.review'))?.provider === 'lmstudio',
-    )
+    assert.equal(await find('#separate-review').isChecked(), false)
     await session()
     await click('.assistant-toggle')
     await find('.assistant textarea').fill(
@@ -298,7 +285,6 @@ try {
   await settings()
   await providers()
   if (!live) {
-    await click('.setup-ai')
     await app.evaluate(() => {
       globalThis.lmOffline = true
     })
@@ -351,14 +337,14 @@ try {
   assert.ok(!calls[2].body.includes('Connection study'))
   await settings()
   await providers()
-  await click('[data-route=review]')
-  if (!live) await click('.setup-ai')
-  await find('#provider').selectOption('gemini')
+  await click('.advanced-ai summary')
+  await find('#separate-review').check()
+  await find('#review-provider').selectOption('gemini')
   assert.equal(await find('.auto-review').count(), 0)
-  await find('#provider-key').fill('another-test-value')
-  await click('.probe')
-  await find('#model-list').waitFor()
-  await click('.save-provider')
+  await find('#review-provider-key').fill('another-test-value')
+  await click('.review-provider .probe')
+  await find('#review-model-list').waitFor()
+  await click('.review-provider .save-provider')
   await w.waitForFunction(
     () => JSON.parse(localStorage.getItem('route.review'))?.provider === 'gemini',
   )
@@ -412,7 +398,7 @@ try {
   await find('.send-confirmation [role=alert]').waitFor()
   await click('.send-confirmation .primary')
   await find('#provider-key').waitFor()
-  await find('.provider-state[data-state=unconfigured]').waitFor()
+  await find('.provider-state[data-state=unconfigured]').first().waitFor()
   await session()
   assert.equal(await find('.assistant textarea').inputValue(), 'Keep my question.')
   assert.deepEqual(errors, [])

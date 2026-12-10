@@ -8,33 +8,6 @@
 .settings-grid .card {
   min-width: 0;
 }
-.provider-tabs {
-  display: flex;
-  gap: 6px;
-  background: #f4f5fa;
-  border-radius: 14px;
-  padding: 5px;
-}
-.provider-tabs button {
-  display: grid;
-  grid-auto-rows: auto;
-  min-width: 0;
-  white-space: normal;
-  text-wrap: balance;
-  flex: 1;
-  gap: 2px;
-  padding: 9px 10px;
-  border: 1px solid transparent;
-}
-.provider-tabs button[aria-pressed='true'] {
-  background: white;
-  border-color: var(--line);
-  box-shadow: 0 1px 4px #2924590b;
-}
-.provider-tabs small {
-  font-weight: 550;
-  color: var(--muted);
-}
 .providers label,
 .midi-settings label {
   font-weight: 650;
@@ -75,16 +48,16 @@
   max-width: 65%;
   text-overflow: ellipsis;
 }
-.card .providers #provider {
+.card .providers :is(#provider, #review-provider) {
   width: 370px;
   max-width: calc(100% - 105px);
 }
 @media (max-width: 1080px) {
-  .card .providers .setting:has(#provider) {
+  .card .providers .setting:has(#provider, #review-provider) {
     flex-direction: column;
     align-items: stretch;
   }
-  .card .providers #provider {
+  .card .providers :is(#provider, #review-provider) {
     width: 100%;
     max-width: 100%;
   }
@@ -199,7 +172,6 @@
   }
 }
 
-.provider-setup,
 .provider-state {
   border: 1px solid var(--line);
   border-radius: 13px;
@@ -209,13 +181,8 @@
   gap: 6px;
   font-size: 14px;
 }
-.provider-setup p,
 .provider-state p {
   margin: 0;
-}
-.provider-setup .setup-ai {
-  justify-self: start;
-  margin-top: 7px;
 }
 .provider-state strong {
   display: flex;
@@ -322,7 +289,7 @@
   min-width: 0;
 }
 .providers select {
-  width: min(350px, 60%);
+  width: min(370px, 65%);
 }
 .providers .provider-actions span:empty {
   display: none;
@@ -337,9 +304,6 @@
   .providers .setting select {
     min-width: 0;
     max-width: 100%;
-  }
-  .provider-tabs button {
-    white-space: normal;
   }
   .categories button {
     white-space: normal;
@@ -378,4 +342,108 @@
   .context .mic-toggle span {
     display: none;
   }
+}
+
+.ai-switch small {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--muted);
+  max-width: 58ch;
+}
+.ai-switch input {
+  flex-shrink: 0;
+}
+.card .providers {
+  margin-top: 16px;
+}
+.providers .ai-features {
+  display: grid;
+  gap: 12px;
+  border-block: 1px solid var(--line);
+  padding: 16px 0;
+}
+.providers .instruction-options summary,
+.providers .advanced-ai summary {
+  color: var(--purple);
+  font-weight: 650;
+}
+.providers .auto-review,
+.providers .separate-review {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  font-size: 13px;
+}
+.providers input[type='checkbox'] {
+  accent-color: var(--purple);
+}
+.providers .open-models {
+  justify-self: start;
+}
+.providers .review-provider {
+  border-left: 3px solid var(--line);
+  padding-left: 14px;
+}
+.welcome {
+  width: 534px;
+}
+.welcome .hero {
+  height: 75px;
+  margin-bottom: 18px;
+}
+.welcome h2 {
+  font-size: 24px;
+}
+.welcome .setting {
+  margin: 12px 0;
+}
+.welcome .providers .setting {
+  margin: 0;
+  flex-wrap: nowrap;
+}
+.welcome .welcome-ai {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.welcome .providers .setting select {
+  width: 78%;
+  min-width: 0;
+  text-overflow: ellipsis;
+  padding-inline: 8px;
+}
+.welcome .first-ai select,
+.welcome .provider-actions .primary {
+  width: 100%;
+}
+.welcome .first-ai .pack-head span {
+  color: var(--ink);
+}
+.welcome .first-ai {
+  margin: 0;
+}
+.welcome-ai .ai-features {
+  margin-top: 10px;
+}
+.welcome-ai .primary {
+  white-space: normal;
+}
+@media (max-height: 740px) {
+  .welcome .hero {
+    display: none;
+  }
+  .welcome {
+    padding: 18px 22px;
+  }
+  .welcome .welcome-ai {
+    gap: 9px;
+  }
+}
+
+.pack-actions .remove-model {
+  color: #a33343;
+  margin-left: auto;
 }

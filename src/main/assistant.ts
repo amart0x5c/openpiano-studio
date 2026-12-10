@@ -88,7 +88,7 @@ export class Assistant {
   private key = ''
   private idle?: NodeJS.Timeout
   private queue: Promise<void> = Promise.resolve()
-  private tasks = new Map<string, AbortController>()
+  private tasks = new Map<string, { controller: AbortController; chat: boolean }>()
   private version = 0
   constructor(
     private store: ModelStore,
@@ -98,20 +98,24 @@ export class Assistant {
     clearTimeout(this.idle)
     this.child?.kill()
     this.child = undefined
+    this.store.status.loaded = undefined
     this.store.status.device = undefined
     this.store.status.gpuName = undefined
     this.store.refresh()
   }
   close() {
     this.version++
-    for (const item of this.tasks.values()) item.abort()
+    for (const item of this.tasks.values()) item.controller.abort()
     this.release()
   }
-  stop(id: string) {
-    this.tasks.get(id)?.abort()
+  stopRole(chat: boolean) {
+    for (const task of this.tasks.values()) if (task.chat === chat) task.controller.abort()
   }
-  private async start(cpu: boolean, signal: AbortSignal) {
-    const m = models.find((m) => m.id === this.store.status.active)
+  stop(id: string) {
+    this.tasks.get(id)?.controller.abort()
+  }
+  private async start(modelId: string, cpu: boolean, signal: AbortSignal) {
+    const m = models.find((m) => m.id === modelId)
     if (!m) throw Error('No model')
     const port = await freePort()
     signal.throwIfAborted()
@@ -200,6 +204,7 @@ export class Assistant {
         if (this.child !== proc || signal.aborted) break
         log.close()
         proc.stderr.resume()
+        this.store.status.loaded = modelId
         this.store.status.device = offloaded ? 'Vulkan' : 'CPU'
         this.store.status.gpuName = offloaded ? gpuName : undefined
         this.store.refresh()
@@ -212,14 +217,27 @@ export class Assistant {
   }
   private async run(q: Request, signal: AbortSignal) {
     const route = q.route?.provider !== 'builtin' ? q.route : undefined
-    if (!route) clearTimeout(this.idle)
+    const modelId = q.route?.model || this.store.status.active
+    if (!route) {
+      clearTimeout(this.idle)
+      if (this.child && this.store.status.loaded !== modelId) this.release()
+      // A review override can use another catalog pack. Verify its files before first use.
+      if (modelId !== this.store.status.active) {
+        const model = models.find((m) => m.id === modelId)
+        if (!model) throw Error('Missing model')
+        const verified = () => model.files.every((f) => this.store.status.files[f.filename]?.valid)
+        if (!verified()) await this.store.manage('verify', modelId)
+        signal.throwIfAborted()
+        if (!verified()) throw Error('Invalid files')
+      }
+    }
     if (!route && (!this.child || this.child.exitCode !== null)) {
       try {
-        await this.start(this.store.status.cpu, signal)
+        await this.start(modelId, this.store.status.cpu, signal)
       } catch (error) {
         this.release()
         if (signal.aborted || this.store.status.cpu) throw error
-        await this.start(true, signal)
+        await this.start(modelId, true, signal)
       }
     }
     signal.throwIfAborted()
@@ -274,13 +292,19 @@ export class Assistant {
   }
   ask(q: Request): Promise<Answer> {
     const builtin = !q?.route || q.route.provider === 'builtin'
-    if (!q || (builtin && !this.store.status.active))
+    const state = this.store.status
+    if (
+      !q ||
+      !state.enabled ||
+      !(q.mode === 'chat' ? state.chatEnabled : state.reviewEnabled) ||
+      (builtin && (!state.runtime || !(q.route?.model || state.active)))
+    )
       return Promise.resolve({ text: '', error: 'notReady' })
     if (this.tasks.has(q.id) || this.tasks.size >= 5)
       return Promise.resolve({ text: '', error: 'busyServer' })
     const controller = new AbortController()
     const version = this.version
-    this.tasks.set(q.id, controller)
+    this.tasks.set(q.id, { controller, chat: q.mode === 'chat' })
     const task = this.queue.then(async (): Promise<Answer> => {
       const timeout = AbortSignal.timeout(240000)
       const signal = AbortSignal.any([controller.signal, timeout])

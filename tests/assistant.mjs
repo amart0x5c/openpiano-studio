@@ -1,3 +1,4 @@
+import { startOffline } from './start.mjs'
 // --models exercises the original pair of packs. --catalog also tests newer packs.
 // Existing files from .studio/Models/Assistant are linked into an isolated profile.
 import { _electron as electron } from 'playwright-core'
@@ -31,16 +32,18 @@ try {
   const capture = async (name) => {
     if (process.argv.includes('--capture')) await w.screenshot({ path: '.studio/' + name + '.png' })
   }
-  await find('.welcome .setting select').selectOption('uk')
+  await find('.welcome > .setting select').selectOption('uk')
   const catalog = JSON.parse(readFileSync('licenses/assistant.json', 'utf8'))
   if (await w.evaluate(async () => (await window.studio.aiStatus()).runtime)) {
+    await find('#welcome-enabled').check()
+    await capture('ai-welcome')
     await find('.first-fit summary').click()
     assert.equal(await find('.first-ai select option').count(), catalog.models.length)
     assert.equal(await find('.first-fit [data-fit]').count(), 3)
     await capture('ai-first')
   }
   profile = await w.evaluate(() => window.studio.info())
-  await click('.welcome .primary')
+  await startOffline(w, true)
   await find('.hit').first().waitFor()
   await click('[data-code=treble]')
   const treble = await find('.guide strong').textContent()
@@ -51,7 +54,8 @@ try {
   assert.equal(await find('textarea').getAttribute('placeholder'), 'Постав запитання…')
   await find('.assistant textarea').fill('What is this?')
   await click('.messages button')
-  await find('.models').waitFor()
+  await click('.open-models')
+  await find('.models .ai-pack').first().waitFor()
   assert.equal(await find('.ai-pack').count(), catalog.models.length)
   assert.equal(await find('.ai-pack .requirements [data-fit]').count(), 3 * catalog.models.length)
   await find('.models select').selectOption('cpu')
@@ -75,6 +79,7 @@ try {
     await w.evaluate(() => window.studio.manage('use', 'gemma'))
     assert.equal((await w.evaluate(() => window.studio.aiStatus())).active, 'gemma')
   }
+  await w.keyboard.press('Escape')
   await click('[data-nav=session]')
   assert.equal(await find('.assistant textarea').inputValue(), 'What is this?')
   await click('.assistant-head button:last-child')
@@ -162,6 +167,23 @@ try {
     await find('.report .check-scan,.report [role=alert]').first().waitFor({ timeout: 250000 })
     console.log('Review', (await find('.report').innerText()).slice(0, 350))
     assert.equal(await find('.report [role=alert]').count(), 0)
+    const override = await w.evaluate(
+      (image) =>
+        window.studio.ask({
+          mode: 'tempo',
+          route: { provider: 'builtin', address: '', model: 'ministral' },
+          id: 'review-override',
+          locale: 'English',
+          context: 'Opening',
+          question: 'Read the tempo.',
+          image,
+        }),
+      image,
+    )
+    assert.ok(override.text)
+    const switched = await w.evaluate(() => window.studio.aiStatus())
+    assert.equal(switched.active, 'gemma')
+    assert.equal(switched.loaded, 'ministral')
     await w.evaluate(() => window.studio.manage('use', 'ministral'))
     assert.equal((await w.evaluate(() => window.studio.aiStatus())).active, 'ministral')
     assert.equal((await w.evaluate(() => window.studio.aiStatus())).device, undefined)
@@ -204,6 +226,12 @@ try {
       }
       await w.evaluate(() => window.studio.manage('use', 'ministral'))
     }
+    await w.evaluate(() => window.studio.aiPreference('enabled', false))
+    const off = await w.evaluate(() => window.studio.aiStatus())
+    assert.equal(off.device, undefined)
+    assert.equal(off.loaded, undefined)
+    assert.equal(off.active, 'ministral')
+    await w.evaluate(() => window.studio.aiPreference('enabled', true))
     await w.evaluate(() => window.studio.manage('cpu'))
     assert.equal((await w.evaluate(() => window.studio.aiStatus())).device, undefined)
     const cpu = await w.evaluate(() =>
@@ -217,6 +245,8 @@ try {
     )
     assert.ok(cpu.text)
     assert.equal((await w.evaluate(() => window.studio.aiStatus())).device, 'CPU')
+    await w.evaluate(() => window.studio.manage('unload'))
+    assert.equal((await w.evaluate(() => window.studio.aiStatus())).active, 'ministral')
     await w.evaluate(() => window.studio.manage('disable'))
     assert.equal((await w.evaluate(() => window.studio.aiStatus())).device, undefined)
   } else {

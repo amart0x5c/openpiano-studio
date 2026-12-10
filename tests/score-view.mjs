@@ -1,3 +1,4 @@
+import { startOffline } from './start.mjs'
 // Run on the same display and scale for before/after comparisons. Timing is diagnostic only.
 import { _electron as electron } from 'playwright-core'
 import { resolve } from 'node:path'
@@ -24,7 +25,7 @@ try {
   const find = (s) => w.locator(s)
   profile = await w.evaluate(() => window.studio.info())
   console.log('Version', profile.version)
-  await find('.welcome .primary').click()
+  await startOffline(w, true)
   await find('.hit').first().waitFor()
   const xml = readFileSync('docs/research/reference.musicxml', 'utf8')
   const pages = Array.from({ length: 10 }, () => ({ xml }))
@@ -80,7 +81,7 @@ try {
     const custom = 'Explain the rhythm first.'
     await find('[data-nav=settings]').click()
     await find('[data-section=assistant]').click()
-    await find('.setup-ai').click()
+    await find('.instruction-options summary').click()
     const editor = find('#chat-instruction')
     const defaults = await editor.inputValue()
     assert.match(defaults, /OpenPiano Studio/)
@@ -164,6 +165,7 @@ try {
     assert.equal(JSON.parse(q.context).selectionSize, await find('.hit.selected').count())
     await find('[data-nav=settings]').click()
     await find('[data-section=assistant]').click()
+    await find('.instruction-options summary').click()
     assert.equal(await editor.inputValue(), custom)
     await find('.instruction-editor .chip').click()
     assert.equal(await editor.inputValue(), defaults)

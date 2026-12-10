@@ -15,12 +15,19 @@ import {
 } from '../../../shared/providers'
 import type { Strings } from '../i18n'
 import { models, type Status } from '../../../shared/ai'
-import { installed, useModels } from './Models'
+import { estimate } from '../../../shared/resources'
+import { installed, useModels, Requirements, bytes } from './Models'
 
 type Routes = Record<Role, Route>
 function readRoute(role: Role): Route {
   try {
     const saved = JSON.parse(localStorage.getItem('route.' + role) ?? 'null')
+    if (
+      saved?.provider === 'builtin' &&
+      role === 'review' &&
+      models.some((m) => m.id === saved.model)
+    )
+      return { ...initialRoute(), model: saved.model }
     if (
       saved &&
       providers.includes(saved.provider) &&
@@ -28,7 +35,12 @@ function readRoute(role: Role): Route {
       typeof saved.model === 'string' &&
       saved.model.trim()
     )
-      return { provider: saved.provider, model: saved.model, address: saved.address ?? '' }
+      return {
+        provider: saved.provider,
+        model: saved.model,
+        address: saved.address ?? '',
+        vision: typeof saved.vision === 'boolean' ? saved.vision : undefined,
+      }
   } catch {
     /* Ignore incomplete preferences. */
   }
@@ -43,6 +55,11 @@ type Permission = {
   done: (allowed: boolean) => void
 }
 type Connections = {
+  status?: Status
+  separate: boolean
+  setSeparate: (on: boolean) => void
+  chatEnabled: boolean
+  reviewEnabled: boolean
   routes: Routes
   save: (role: Role, route: Route) => void
   confirm: (route: Route, pages: number, image?: boolean) => Promise<boolean>
@@ -61,14 +78,30 @@ export function ProviderSettings({
   t: Strings
   configure: Connections['configure']
 }) {
-  const [routes, setRoutes] = useState<Routes>(() => ({
+  const status = useModels()
+  const [saved, setRoutes] = useState<Routes>(() => ({
     chat: readRoute('chat'),
     review: readRoute('review'),
   }))
+  // Older profiles saved each route independently. Preserve any intentional difference.
+  const [separate, split] = useState(() =>
+    localStorage.separateReview === undefined
+      ? JSON.stringify(saved.chat) !== JSON.stringify(saved.review)
+      : localStorage.separateReview === 'true',
+  )
+  const routes = separate ? saved : { chat: saved.chat, review: saved.chat }
+  const chatEnabled = !!(status?.enabled && status.chatEnabled)
+  const reviewEnabled = !!(status?.enabled && status.reviewEnabled)
+  function setSeparate(on: boolean) {
+    if (on && !localStorage.getItem('route.review')) save('review', saved.chat)
+    localStorage.separateReview = String(on)
+    split(on)
+  }
   const [permission, show] = useState<Permission>()
   const dialog = useRef<HTMLDialogElement>(null)
   const a = t.providers
   function save(role: Role, route: Route) {
+    localStorage.separateReview = String(separate)
     localStorage.setItem('route.' + role, JSON.stringify(route))
     setRoutes((prev) => ({ ...prev, [role]: route }))
   }
@@ -93,7 +126,19 @@ export function ProviderSettings({
     if (permission) dialog.current?.showModal()
   }, [permission])
   return (
-    <Context.Provider value={{ routes, save, confirm, configure }}>
+    <Context.Provider
+      value={{
+        routes,
+        separate,
+        setSeparate,
+        status,
+        chatEnabled,
+        reviewEnabled,
+        save,
+        confirm,
+        configure,
+      }}
+    >
       {children}
       {permission && (
         <dialog
@@ -147,65 +192,189 @@ export function ProviderSettings({
   )
 }
 
-type ConnectionProps = { role: Role; t: Strings; openModels: () => void }
+type ConnectionProps = { role: Role; t: Strings; status: Status; start?: () => void }
+
+function Switch({
+  id,
+  label,
+  hint,
+  checked,
+  change,
+  disabled = false,
+}: {
+  id: string
+  label: string
+  hint?: string
+  checked: boolean
+  change: (on: boolean) => void
+  disabled?: boolean
+}) {
+  return (
+    <label className="setting ai-switch">
+      <span>
+        {label}
+        {hint && <small>{hint}</small>}
+      </span>
+      <input
+        id={id}
+        type="checkbox"
+        role="switch"
+        checked={checked}
+        disabled={disabled}
+        onChange={(e) => change(e.target.checked)}
+      />
+    </label>
+  )
+}
+
+function Features({
+  t,
+  status: s,
+  review,
+  children,
+}: {
+  t: Strings
+  status: Status
+  review: Route
+  children?: ReactNode
+}) {
+  const a = t.ai
+  const configured = !children || review.provider !== 'builtin' || !!(review.model || s.active)
+  return (
+    <div className="ai-features">
+      <Switch
+        id="ai-chat"
+        label={a.assistant}
+        hint={a.chatHint}
+        checked={s.chatEnabled}
+        change={(v) => window.studio.aiPreference('chatEnabled', v)}
+      />
+      {children && (
+        <details className="instruction-options">
+          <summary>{t.chatInstruction}</summary>
+          {children}
+        </details>
+      )}
+      <Switch
+        id="ai-review"
+        label={a.reviewSwitch}
+        hint={a.reviewHint}
+        checked={s.reviewEnabled}
+        change={(v) => window.studio.aiPreference('reviewEnabled', v)}
+      />
+      {s.reviewEnabled &&
+        configured &&
+        (review.vision === false ? (
+          <p role="alert">{a.needVision}</p>
+        ) : external(review) ? (
+          <p>{t.providers.cloudReview}</p>
+        ) : (
+          <label className="auto-review">
+            <input
+              type="checkbox"
+              checked={s.autoReview}
+              onChange={(e) => window.studio.aiPreference('autoReview', e.target.checked)}
+            />
+            {a.autoReview}
+          </label>
+        ))}
+    </div>
+  )
+}
+
+export function WelcomeAI({ t, close }: { t: Strings; close: () => void }) {
+  const { status: s } = useProviders()
+  const [choice, setChoice] = useState<boolean>()
+  if (!s) return <p role="status">{t.providers.checking}</p>
+  const suggested = !!(s.runtime && (s.active || s.recommended))
+  const on = choice ?? suggested
+  async function finish() {
+    await window.studio.aiPreference('enabled', on)
+    close()
+  }
+  return (
+    <div className="providers welcome-ai">
+      <Switch
+        id="welcome-enabled"
+        label={t.ai.title}
+        hint={on ? t.ai.why : !suggested && choice === undefined ? t.ai.noFit : t.ai.disabledHint}
+        checked={on}
+        change={setChoice}
+      />
+      {on ? (
+        <Connection t={t} status={s} role="chat" start={finish} />
+      ) : (
+        <button className="primary" onClick={finish}>
+          {t.ai.begin}
+        </button>
+      )}
+    </div>
+  )
+}
 
 export function ProviderEditor({
   t,
-  role,
-  select,
   openModels,
   children,
-}: ConnectionProps & { select: (role: Role) => void; children: ReactNode }) {
-  const { routes } = useProviders()
-  const status = useModels()
-  const [setup, setSetup] = useState(false)
-  const a = t.providers
-  const configured = (r: Role) => routes[r].provider !== 'builtin' || !!status?.active
-  const needsSetup = !configured(role) && !setup
-  if (!status) return <p role="status">{a.checking}</p>
+  focusReview,
+}: {
+  t: Strings
+  openModels: () => void
+  children: ReactNode
+  focusReview: boolean
+}) {
+  const { routes, separate, setSeparate, status: s } = useProviders()
+  const a = t.ai
+  if (!s) return <p role="status">{t.providers.checking}</p>
   return (
     <div className="providers">
-      <div className="provider-tabs">
-        {(['chat', 'review'] as const).map((r) => (
-          <button
-            key={r}
-            data-route={r}
-            aria-pressed={role === r}
-            onClick={() => {
-              if (role !== r) setSetup(false)
-              select(r)
-            }}
-          >
-            {a[r]}
-            {(configured('chat') || configured('review')) && (
-              <small>{configured(r) ? a[routes[r].provider] : a.unconfigured}</small>
-            )}
-          </button>
-        ))}
-      </div>
-      {needsSetup ? (
-        <div className="provider-setup">
-          <strong>{a.unconfigured}</strong>
-          <p>{role === 'chat' ? a.chatSetup : a.reviewSetup}</p>
-          {status.progress && <p role="status">{t.ai[status.progress.phase]}…</p>}
-          {status.error && <p role="alert">{t.ai[status.error]}</p>}
-          <button className="primary setup-ai" onClick={() => setSetup(true)}>
-            <Settings2 /> {a.setup}
-          </button>
-        </div>
-      ) : (
+      <Switch
+        id="ai-enabled"
+        label={a.enable}
+        checked={s.enabled}
+        change={(v) => window.studio.aiPreference('enabled', v)}
+        hint={s.enabled ? undefined : a.disabledHint}
+      />
+      {s.error && <p role="alert">{a[s.error]}</p>}
+      {s.enabled && <Connection t={t} status={s} role="chat" />}
+      <button className="chip open-models" onClick={openModels}>
+        <Settings2 />
+        {a.manager}
+      </button>
+      {s.enabled && (
         <>
-          <Connection key={role} role={role} t={t} openModels={openModels} status={status} />
-          {children}
+          <Features t={t} status={s} review={routes.review}>
+            {children}
+          </Features>
+          <details
+            className="advanced-ai"
+            open={separate || focusReview || routes.review.vision === false || undefined}
+          >
+            <summary>{a.advanced}</summary>
+            <label className="separate-review">
+              <input
+                id="separate-review"
+                type="checkbox"
+                checked={separate}
+                onChange={(e) => setSeparate(e.target.checked)}
+              />
+              {a.separate}
+            </label>
+            {separate && (
+              <div className="providers review-provider">
+                <Connection role="review" status={s} t={t} />
+              </div>
+            )}
+          </details>
         </>
       )}
     </div>
   )
 }
 
-function localModelHint(status: Status, t: Strings) {
+function localModelHint(status: Status, t: Strings, id: string) {
   if (!status.runtime) return t.ai.noEngine
-  const selected = models.find((m) => m.id === status.active)
+  const selected = models.find((m) => m.id === id)
   if (selected) return selected.name + ' · ' + t.providers.localReady
   if (status.progress) return t.ai[status.progress.phase] + '…'
   if (status.error) return t.ai[status.error]
@@ -214,11 +383,16 @@ function localModelHint(status: Status, t: Strings) {
     : t.providers.localDownload
 }
 
-function Connection({ role, t, openModels, status }: ConnectionProps & { status: Status }) {
+function Connection({ role, t, start, status }: ConnectionProps) {
   const a = t.providers
   const { routes, save } = useProviders()
   const saved = routes[role]
   const [route, edit] = useState(saved)
+  const [choice, choose] = useState('')
+  const firstId = choice || status.active || status.recommended || models.at(-1)!.id
+  const firstModel = models.find((m) => m.id === firstId)!
+  const fit = estimate(firstModel, status)
+  const prefix = role === 'review' ? 'review-' : ''
   const { provider, model, address } = route
   const builtin = provider === 'builtin',
     lm = provider === 'lmstudio'
@@ -281,11 +455,21 @@ function Connection({ role, t, openModels, status }: ConnectionProps & { status:
         if (remember) localStorage.removeItem(preference)
         else localStorage.setItem(preference, 'true')
         setSavedRemember(remember)
-        save(role, { ...route, model: model.trim(), address: address.trim() })
+        save(role, {
+          ...route,
+          model: model.trim(),
+          address: address.trim(),
+          vision:
+            known?.vision ??
+            (model === saved.model && provider === saved.provider && address === saved.address
+              ? saved.vision
+              : undefined),
+        })
+        if (start) start()
         notify(a.saved)
       } else if (result.models) {
         const items = result.models
-        const supported = items.filter((m) => role === 'chat' || m.vision !== false)
+        const supported = items.filter((m) => m.vision !== false)
         const first = supported.find((m) => m.loaded) ?? supported[0] ?? items[0]
         if (
           !model ||
@@ -319,11 +503,12 @@ function Connection({ role, t, openModels, status }: ConnectionProps & { status:
     }
   }, [provider, address])
   function change(p: Provider) {
-    const previous = Object.values(routes).find((r) => r.provider === p)
-    edit(previous ?? initialRoute(p))
+    const previous =
+      saved.provider === p ? saved : Object.values(routes).find((r) => r.provider === p)
+    edit(p === 'builtin' && role === 'chat' ? initialRoute() : (previous ?? initialRoute(p)))
   }
   function updateModel(value: string) {
-    edit({ ...route, model: value })
+    edit({ ...route, model: value, vision: undefined })
     notify('')
     fail('')
   }
@@ -332,13 +517,14 @@ function Connection({ role, t, openModels, status }: ConnectionProps & { status:
   const missingKey = !changed && !busy && keyRequired(provider) && !hasKey
   const inactive = lm && known?.loaded === false
   const temporary = error === 'unreachable' || error === 'busyServer' || error === 'networkTimeout'
-  const localModel = models.find((m) => m.id === status.active)
+  const localId = role === 'review' && builtin && model ? model : status.active
+  const localModel = models.find((m) => m.id === localId)
   const localReady = !!(status.runtime && localModel && installed(localModel, status))
   function connectionState() {
     if (busy) return 'checking'
     if (temporary) return 'unavailable'
     if (error || invalidModel || needsImage) return 'connectionError'
-    if (inactive || (builtin && status.active && !localReady)) return 'unavailable'
+    if (inactive || (builtin && localId && !localReady)) return 'unavailable'
     if ((builtin && !localReady) || missingKey) return 'unconfigured'
     if (changed) return 'unsaved'
     if (builtin || known) return 'ready'
@@ -351,7 +537,7 @@ function Connection({ role, t, openModels, status }: ConnectionProps & { status:
         {a.key}
         <input
           type="password"
-          id="provider-key"
+          id={prefix + 'provider-key'}
           autoComplete="off"
           spellCheck={false}
           maxLength={4096}
@@ -369,7 +555,7 @@ function Connection({ role, t, openModels, status }: ConnectionProps & { status:
       <label className="setting">
         {a.rememberKey}
         <input
-          id="remember-key"
+          id={prefix + 'remember-key'}
           type="checkbox"
           role="switch"
           checked={remember}
@@ -390,7 +576,11 @@ function Connection({ role, t, openModels, status }: ConnectionProps & { status:
     <>
       <label className="setting">
         {a.provider}
-        <select id="provider" value={provider} onChange={(e) => change(e.target.value as Provider)}>
+        <select
+          id={prefix + 'provider'}
+          value={provider}
+          onChange={(e) => change(e.target.value as Provider)}
+        >
           {providers.map((p) => (
             <option key={p} value={p}>
               {a[p]}
@@ -398,25 +588,87 @@ function Connection({ role, t, openModels, status }: ConnectionProps & { status:
           ))}
         </select>
       </label>
-      <div className="provider-state" data-state={state} role="status">
-        <strong>{a[state]}</strong>
-        {builtin && (
-          <p className="local-model-status">
-            {status.active && !localReady && status.runtime
-              ? t.ai.invalidFiles
-              : localModelHint(status, t)}
-          </p>
-        )}
-        {missingKey && !error && <p>{t.ai.needsKey}</p>}
-        {inactive && !needsImage && !error && <p>{t.ai.notLoaded}</p>}
-      </div>
+      {builtin && start && status.runtime && (
+        <section className="first-ai">
+          <strong>{a.model}</strong>
+          <p>{t.ai.privacy}</p>
+          <select
+            id="first-model"
+            value={firstId}
+            onChange={(e) => choose(e.target.value)}
+            aria-label={a.model}
+          >
+            {models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+                {m.id === status.recommended ? ' · ' + t.ai.recommend : ''}
+              </option>
+            ))}
+          </select>
+          <div className="pack-head">
+            <span>{fit.bytes ? t.ai.resources.left : t.ai.resources.downloaded}</span>
+            {!!fit.bytes && <b>{bytes(fit.bytes, t.ai)}</b>}
+          </div>
+          <Requirements model={firstModel} s={status} t={t.ai} compact />
+        </section>
+      )}
+      {builtin && !start && models.some((m) => installed(m, status)) && (
+        <label className="setting">
+          {a.model}
+          <select
+            className="local-choice"
+            value={role === 'review' ? model : status.active}
+            disabled={!!status.progress}
+            onChange={(e) => {
+              if (role === 'review') updateModel(e.target.value)
+              else void window.studio.manage('use', e.target.value)
+            }}
+          >
+            {role === 'review' ? (
+              <option value="">{t.ai.defaultPack}</option>
+            ) : (
+              !status.active && (
+                <option value="" disabled>
+                  {t.ai.pick}
+                </option>
+              )
+            )}
+            {models
+              .filter((m) => installed(m, status) || m.id === localId)
+              .map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+          </select>
+        </label>
+      )}
+      {(!start || !builtin || !status.runtime) && (
+        <div className="provider-state" data-state={state} role="status">
+          <strong>{start && state === 'unsaved' && known ? a.connected : a[state]}</strong>
+          {builtin && (
+            <p className="local-model-status">
+              {localId && !localReady && status.runtime
+                ? t.ai.invalidFiles
+                : localModelHint(status, t, localId)}
+            </p>
+          )}
+          {builtin && status.loaded === localId && status.device && (
+            <p>
+              {t.ai.inMemory} · {status.device === 'Vulkan' ? 'GPU' : 'CPU'} {status.gpuName}
+            </p>
+          )}
+          {missingKey && !error && <p>{t.ai.needsKey}</p>}
+          {inactive && !needsImage && !error && <p>{t.ai.notLoaded}</p>}
+        </div>
+      )}
       {!builtin && (
         <>
           {(lm || provider === 'custom') && (
             <label>
               {a.address}
               <input
-                id="provider-address"
+                id={prefix + 'provider-address'}
                 value={address}
                 placeholder={lm ? 'http://127.0.0.1:1234' : 'https://example.org/v1'}
                 onChange={(e) => edit({ ...route, address: e.target.value, model: '' })}
@@ -453,7 +705,7 @@ function Connection({ role, t, openModels, status }: ConnectionProps & { status:
             <label className="setting">
               {a.modelsFound}
               <select
-                id="model-list"
+                id={prefix + 'model-list'}
                 disabled={!!busy}
                 value={manual ? '' : model}
                 onChange={(e) => {
@@ -483,7 +735,7 @@ function Connection({ role, t, openModels, status }: ConnectionProps & { status:
             <label>
               {a.manual}
               <input
-                id="model-id"
+                id={prefix + 'model-id'}
                 value={model}
                 maxLength={256}
                 onChange={(e) => updateModel(e.target.value)}
@@ -500,51 +752,47 @@ function Connection({ role, t, openModels, status }: ConnectionProps & { status:
           {!endpoint(route) && address && <p role="alert">{t.ai.addressError}</p>}
         </>
       )}
-      {role === 'review' &&
-        (external(route) ? (
-          <p>{a.cloudReview}</p>
-        ) : (
-          !changed &&
-          (builtin ? localReady : !!saved.model) && (
-            <label className="setting auto-review">
-              {t.ai.autoReview}
-              <input
-                type="checkbox"
-                role="switch"
-                disabled={!!status.progress}
-                checked={status.autoReview}
-                onChange={() =>
-                  window.studio.manage(status.autoReview ? 'pauseReview' : 'resumeReview')
-                }
-              />
-            </label>
-          )
-        ))}
+      {start && known?.vision === false && status.reviewEnabled && (
+        <p role="alert">{a.needsImages}</p>
+      )}
+      {start && (
+        <details className="advanced-ai">
+          <summary>{t.ai.advanced}</summary>
+          <Features t={t} status={status} review={{ ...route, vision: known?.vision }} />
+        </details>
+      )}
+      {start && builtin && (
+        <button
+          className="primary start-model"
+          disabled={!status.runtime || fit.diskFit === 'low' || !!status.progress}
+          onClick={() => {
+            save('chat', initialRoute())
+            void window.studio.manage(installed(firstModel, status) ? 'use' : 'download', firstId)
+            start()
+          }}
+        >
+          {installed(firstModel, status) ? t.ai.begin : t.ai.run}
+        </button>
+      )}
       {error && <p role="alert">{t.ai[error]}</p>}
-      <div className="provider-actions">
-        {builtin ? (
-          <button className="chip open-models" onClick={openModels}>
-            {t.components}
-          </button>
-        ) : (
-          <span role="status">{notice || (!changed && model ? model : '')}</span>
-        )}
-        {(!builtin || changed) && (
+      {(!builtin || changed) && (
+        <div className="provider-actions">
+          {!builtin && <span role="status">{notice || (!changed && model ? model : '')}</span>}
           <button
             className="primary save-provider"
             disabled={
-              !changed ||
+              (!changed && !start) ||
               !!busy ||
               (!builtin &&
                 (!endpoint(route) || !model.trim() || needsImage || (lm && !known?.loaded)))
             }
-            onClick={() => (builtin ? save(role, initialRoute()) : run('saveKey'))}
+            onClick={() => (builtin ? save(role, route) : run('saveKey'))}
           >
             <Check />
-            {a.apply}
+            {start ? t.ai.saveStart : a.apply}
           </button>
-        )}
-      </div>
+        </div>
+      )}
     </>
   )
 }

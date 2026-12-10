@@ -23,17 +23,18 @@ export type Action =
   | 'verify'
   | 'folder'
   | 'disable'
-  | 'pauseReview'
-  | 'resumeReview'
+  | 'unload'
   | 'cpu'
   | 'auto'
-export type Status = {
+export const aiSwitches = ['enabled', 'chatEnabled', 'reviewEnabled', 'autoReview'] as const
+export type AiSwitch = (typeof aiSwitches)[number]
+export type Status = Record<AiSwitch, boolean> & {
+  loaded?: string
   folder: string
   runtime: boolean
   active: string
   recommended: string
   resources: Resources
-  autoReview: boolean
   cpu: boolean
   revisions: Record<string, string>
   files: Record<string, { size: number; valid: boolean; partial: number }>

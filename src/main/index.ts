@@ -56,6 +56,8 @@ function info(): StudioInfo {
     workspace: library.directory,
     engine: engine.available,
     enginePath: engine.directory,
+    assistantPath: join(base, 'Components', 'Assistant'),
+    assistantBytes: componentSize('assistant'),
     engineBytes: componentSize('recognition'),
     fingeringPath: engine.fingeringPath,
     fingeringBytes: componentSize('fingering'),
@@ -125,6 +127,12 @@ app.whenReady().then(async () => {
     process.platform === 'win32' ? safeStorage : undefined,
   )
   const assistant: Assistant = new Assistant(store, new Providers(keys))
+  ipcMain.handle('ai:preference', (_, key, value) => {
+    store.preference(key, value)
+    if (!store.status.enabled) assistant.providers.cancelProbes()
+    if (!value && (key === 'chatEnabled' || key === 'reviewEnabled'))
+      assistant.stopRole(key === 'chatEnabled')
+  })
   ipcMain.handle('ai:status', () => store.snapshot())
   ipcMain.handle('ai:manage', async (_, action, id) => {
     if (action === 'folder') {
@@ -134,7 +142,9 @@ app.whenReady().then(async () => {
     await store.manage(action, id)
   })
   ipcMain.handle('ai:provider', (_, action, route, key, remember) =>
-    assistant.providers.manage(action, route, key, remember),
+    !store.status.enabled && (action === 'load' || action === 'list')
+      ? { problem: 'noAccess' }
+      : assistant.providers.manage(action, route, key, remember),
   )
   ipcMain.handle('ai:ask', (_, q) => assistant.ask(q))
   ipcMain.handle('ai:stop', (_, id) => assistant.stop(id))
@@ -166,9 +176,11 @@ app.whenReady().then(async () => {
         ? library.directory
         : which === 'engine'
           ? engine.directory
-          : which === 'fingering'
-            ? engine.fingeringPath
-            : root,
+          : which === 'assistant'
+            ? join(base, 'Components', 'Assistant')
+            : which === 'fingering'
+              ? engine.fingeringPath
+              : root,
     )
     if (error) throw new Error('Folder unavailable')
   })

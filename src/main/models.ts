@@ -12,7 +12,16 @@ import { open, rename, statfs, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { available, probeGpu } from './hardware'
 import { recommend } from '../shared/resources'
-import { models, url, type Status, type Model, type ModelFile, type Action } from '../shared/ai'
+import {
+  aiSwitches,
+  type AiSwitch,
+  models,
+  url,
+  type Status,
+  type Model,
+  type ModelFile,
+  type Action,
+} from '../shared/ai'
 
 function size(path: string) {
   return statSync(path, { throwIfNoEntry: false })?.size ?? 0
@@ -22,6 +31,7 @@ export class ModelStore {
   readonly status: Status
   private settings: string
   private op?: AbortController
+  private restoring = ''
   private last = 0
   private probed = 0
   constructor(
@@ -46,13 +56,20 @@ export class ModelStore {
       files: {},
       active: '',
       cpu: prefs.cpu === true,
+      enabled: prefs.enabled !== false,
+      chatEnabled: prefs.chatEnabled !== false,
+      reviewEnabled: prefs.reviewEnabled !== false,
       autoReview: prefs.autoReview !== false,
       resources: available(this.folder),
       recommended: '',
     }
     this.snapshot()
-    if (prefs.active && models.some((m) => m.id === prefs.active && stateMatches(m)))
-      void this.manage('use', prefs.active)
+    if (prefs.active && models.some((m) => m.id === prefs.active && stateMatches(m))) {
+      this.restoring = prefs.active
+      void this.manage('use', prefs.active).finally(() => {
+        this.restoring = ''
+      })
+    }
     function stateMatches(m: Model) {
       return !prefs.revisions?.[m.id] || prefs.revisions[m.id] === m.revision
     }
@@ -70,9 +87,25 @@ export class ModelStore {
         }
       }
   }
-  private save() {
-    const { active, cpu, autoReview, revisions } = this.status
-    writeFileSync(this.settings + '.new', JSON.stringify({ active, cpu, autoReview, revisions }))
+  // Switches must keep working while a large pack is being checked or downloaded.
+  preference(key: AiSwitch, value: boolean) {
+    if (!aiSwitches.includes(key) || typeof value !== 'boolean') throw Error('Invalid AI setting')
+    this.status[key] = value
+    if (!this.status.enabled || (!this.status.chatEnabled && !this.status.reviewEnabled))
+      this.reset()
+    try {
+      this.save(this.status.active || this.restoring)
+    } catch {
+      this.status.error = 'fileError'
+    }
+    this.refresh()
+  }
+  private save(active = this.status.active) {
+    const { cpu, autoReview, enabled, chatEnabled, reviewEnabled, revisions } = this.status
+    writeFileSync(
+      this.settings + '.new',
+      JSON.stringify({ active, cpu, autoReview, enabled, chatEnabled, reviewEnabled, revisions }),
+    )
     renameSync(this.settings + '.new', this.settings)
   }
   snapshot() {
@@ -166,6 +199,10 @@ export class ModelStore {
   }
   async manage(action: Action, id?: string) {
     const state = this.status
+    if (action === 'unload') {
+      this.reset()
+      return
+    }
     if (action === 'cancel') {
       this.cancel()
       return
@@ -175,15 +212,13 @@ export class ModelStore {
     const op = (this.op = new AbortController())
     state.error = undefined
     try {
-      if (action === 'pauseReview' || action === 'resumeReview') {
-        state.autoReview = action === 'resumeReview'
-      } else if (action === 'cpu' || action === 'auto' || action === 'disable') {
+      if (action === 'cpu' || action === 'auto' || action === 'disable') {
         this.reset()
         if (action === 'disable') state.active = ''
         else state.cpu = action === 'cpu'
       } else if (m && action === 'remove') {
+        if (state.active === id || state.loaded === id) this.reset()
         if (state.active === id) {
-          this.reset()
           state.active = ''
           this.save()
         }
@@ -213,7 +248,11 @@ export class ModelStore {
           }
         }
         state.revisions[m.id] = m.revision
-        if (action !== 'verify' && state.runtime && state.active !== id) {
+        if (
+          (action === 'use' || (action === 'download' && !state.active)) &&
+          state.runtime &&
+          state.active !== id
+        ) {
           this.reset()
           state.active = m.id
         }

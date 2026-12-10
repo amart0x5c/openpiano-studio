@@ -1,3 +1,4 @@
+import { startOffline } from './start.mjs'
 import { _electron as electron } from 'playwright-core'
 import { resolve } from 'node:path'
 import { rm } from 'node:fs/promises'
@@ -23,8 +24,8 @@ try {
   profile = await w.evaluate(() => window.studio.info())
   console.log('Version', profile.version)
   w.setDefaultTimeout(12000)
-  await find('.welcome .setting select').selectOption('uk')
-  await find('.welcome .primary').click()
+  await find('.welcome > .setting select').selectOption('uk')
+  await startOffline(w)
   await find('.hit').first().waitFor()
   const click = async (s) => find(s).first().click()
   const shot = async (name) => {

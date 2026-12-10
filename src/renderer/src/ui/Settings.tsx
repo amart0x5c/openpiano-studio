@@ -1,7 +1,7 @@
 import { MidiSettings } from './Midi'
-import { ProviderEditor, useProviders } from './Providers'
+import { ProviderEditor } from './Providers'
 import type { Role } from '../../../shared/providers'
-import { ModelManager } from './Models'
+import { ModelManager, ModelSummary } from './Models'
 import { useState, type ReactNode } from 'react'
 import {
   SlidersHorizontal,
@@ -112,11 +112,11 @@ export function Settings({
   changeWorkspace,
   onError,
 }: Props) {
-  const { routes } = useProviders()
+  const [manager, showManager] = useState(components)
+  const openModels = () => showManager(true)
   const [section, pick] = useState<(typeof sections)[number][0]>(
     components ? 'components' : providerRole ? 'assistant' : 'general',
   )
-  const [role, selectRole] = useState<Role>(providerRole ?? 'chat')
   const [saved, setSaved] = useState(
     () => localStorage.getItem('instruction') || defaultInstruction,
   )
@@ -128,7 +128,7 @@ export function Settings({
     setDraft(value)
   }
   function folder(
-    which: 'root' | 'workspace' | 'engine' | 'fingering',
+    which: 'root' | 'workspace' | 'engine' | 'fingering' | 'assistant',
     title: string,
     path: string,
   ) {
@@ -175,12 +175,12 @@ export function Settings({
               onClick={() => pick(key)}
             >
               <Icon />
-              {key === 'assistant' ? t.ai.assistant : t[key]}
+              {key === 'assistant' ? t.ai.title : t[key]}
             </button>
           ))}
         </div>
         <section className="card">
-          <h2>{section === 'assistant' ? t.ai.assistant : t[section]}</h2>
+          <h2>{section === 'assistant' ? t.ai.title : t[section]}</h2>
           {section === 'general' && (
             <>
               {language}
@@ -215,50 +215,38 @@ export function Settings({
             </>
           )}
           {section === 'assistant' && (
-            <>
-              <ProviderEditor
-                t={t}
-                role={role}
-                select={selectRole}
-                openModels={() => pick('components')}
-              >
-                {role === 'chat' && (
-                  <>
-                    <hr />
-                    <div className="instruction-editor">
-                      <label htmlFor="chat-instruction">{t.chatInstruction}</label>
-                      <p>{t.instructionHelp}</p>
-                      <textarea
-                        id="chat-instruction"
-                        spellCheck={false}
-                        value={draft}
-                        maxLength={maxInstructionLength}
-                        onChange={(e) => setDraft(e.target.value)}
-                      />
-                      <footer>
-                        <span>
-                          {draft.length} / {maxInstructionLength}
-                        </span>
-                        <button
-                          className="chip"
-                          onClick={() => saveInstruction(defaultInstruction)}
-                          disabled={saved === defaultInstruction && draft === saved}
-                        >
-                          {t.restoreInstruction}
-                        </button>
-                        <button
-                          className="primary"
-                          onClick={() => saveInstruction(draft.trim())}
-                          disabled={!draft.trim() || draft.trim() === saved}
-                        >
-                          {t.saveChanges}
-                        </button>
-                      </footer>
-                    </div>
-                  </>
-                )}
-              </ProviderEditor>
-            </>
+            <ProviderEditor t={t} openModels={openModels} focusReview={providerRole === 'review'}>
+              <div className="instruction-editor">
+                <label htmlFor="chat-instruction">{t.chatInstruction}</label>
+                <p>{t.instructionHelp}</p>
+                <textarea
+                  id="chat-instruction"
+                  spellCheck={false}
+                  value={draft}
+                  maxLength={maxInstructionLength}
+                  onChange={(e) => setDraft(e.target.value)}
+                />
+                <footer>
+                  <span>
+                    {draft.length} / {maxInstructionLength}
+                  </span>
+                  <button
+                    className="chip"
+                    onClick={() => saveInstruction(defaultInstruction)}
+                    disabled={saved === defaultInstruction && draft === saved}
+                  >
+                    {t.restoreInstruction}
+                  </button>
+                  <button
+                    className="primary"
+                    onClick={() => saveInstruction(draft.trim())}
+                    disabled={!draft.trim() || draft.trim() === saved}
+                  >
+                    {t.saveChanges}
+                  </button>
+                </footer>
+              </div>
+            </ProviderEditor>
           )}
           {section === 'midi' && <MidiSettings t={t} lang={noteLang} />}
           {section === 'sound' && (
@@ -304,7 +292,20 @@ export function Settings({
           )}
           {section === 'components' && (
             <>
-              <ModelManager t={t.ai} automatic={routes.review.provider === 'builtin'} />
+              <ModelSummary t={t.ai} openModels={openModels} />
+              <hr />
+              <div className="component">
+                <MessageCircle />
+                <strong>{t.ai.runtime}</strong>
+              </div>
+              {folder(
+                'assistant',
+                'llama.cpp · b13525' +
+                  (info.assistantBytes
+                    ? ' · ' + Math.round(info.assistantBytes / 1048576) + ' ' + t.sizeUnit
+                    : ''),
+                info.assistantPath,
+              )}
               <hr />
               <div className="component">
                 <ScanLine />
@@ -383,6 +384,7 @@ export function Settings({
           )}
         </section>
       </div>
+      {manager && <ModelManager t={t.ai} close={() => showManager(false)} />}
     </main>
   )
 }

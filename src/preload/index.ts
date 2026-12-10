@@ -5,6 +5,7 @@ import type { Studio } from '../shared/studio'
 const studio: Studio = {
   provider: (action, route, key, remember) =>
     ipcRenderer.invoke('ai:provider', action, route, key, remember),
+  aiPreference: (key, enabled) => ipcRenderer.invoke('ai:preference', key, enabled),
   aiStatus: () => ipcRenderer.invoke('ai:status'),
   onStatus: (update) => {
     const handler = (_: unknown, value: Status) => update(value)
