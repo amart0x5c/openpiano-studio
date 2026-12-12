@@ -1,10 +1,9 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
-import { FolderOpen, Download, Check, Copy, Cpu, X, Trash2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { FolderOpen, Download, Check, Copy, ArrowLeft, X, Trash2 } from 'lucide-react'
 import { models, url, type Status, type Model, type Action } from '../../../shared/ai'
 import { estimate, GiB, type Fit } from '../../../shared/resources'
 import type { Strings } from '../i18n'
 
-export const Setup = createContext(() => {})
 export function useModels() {
   const [state, set] = useState<Status>()
   useEffect(() => {
@@ -68,24 +67,28 @@ export function Requirements({
       <b>{extra ?? labels[state]}</b>
     </div>
   )
+  const mode = labels[fit.mode]
   const info = (
     <div className="requirements">
-      <div className="resource-title">{labels.amounts}</div>
-      {row(labels.ram, fit.ram, ram, fit.ramFit)}
-      {!s.cpu &&
-        row(
-          labels.vram,
-          fit.vram,
-          gpu?.free,
-          fit.gpuFit,
-          gpu?.shared
-            ? labels.sharedRam
-            : gpu === null
-              ? labels.noGpu
-              : fit.gpuFit === 'limited'
-                ? labels.partial
-                : undefined,
-        )}
+      <div className="memory-info">
+        {!compact && <strong>{mode}</strong>}
+        <div className="resource-title">{labels.amounts}</div>
+        {row(labels.ram, fit.ram, ram, fit.ramFit)}
+        {!s.cpu &&
+          row(
+            labels.vram,
+            fit.vram,
+            gpu?.free,
+            fit.gpuFit,
+            gpu?.shared
+              ? labels.sharedRam
+              : gpu === null
+                ? labels.noGpu
+                : fit.gpuFit === 'limited'
+                  ? labels.partial
+                  : undefined,
+          )}
+      </div>
       <div className="disk-info">
         <div>
           <span>{labels.modelSize}</span>
@@ -110,7 +113,6 @@ export function Requirements({
       </div>
     </div>
   )
-  const mode = labels[fit.mode]
   if (compact)
     return (
       <details
@@ -125,12 +127,7 @@ export function Requirements({
         {info}
       </details>
     )
-  return (
-    <div className="pack-fit">
-      <strong>{mode}</strong>
-      {info}
-    </div>
-  )
+  return info
 }
 function Transfer({ s, t }: { s: Status; t: Labels }) {
   const job = s.progress
@@ -202,14 +199,14 @@ function Pack({ model: m, s, t }: { model: Model; s: Status; t: Labels }) {
           <span>{t.recommend}</span>
         ) : null}
       </div>
-      <p className="pack-description">
+      <p>
         {m.id === 'gemma26'
           ? t.large
           : m.id === 'ministral' || m.id === 'gemma'
             ? t.small
             : t.medium}
       </p>
-      <p>
+      <p className="pack-state">
         {s.loaded === m.id && t.inMemory + ' · ' + (s.device === 'Vulkan' ? 'GPU' : 'CPU') + ' · '}
         {present > 0 && t.installed + ' ' + bytes(present, t) + ' · '}
         {outdated
@@ -298,105 +295,121 @@ function Pack({ model: m, s, t }: { model: Model; s: Status; t: Labels }) {
     </article>
   )
 }
-export function ModelManager({ t, close }: { t: Labels; close: () => void }) {
+export function ModelManager({
+  t,
+  backLabel,
+  close,
+}: {
+  t: Labels
+  backLabel: string
+  close: () => void
+}) {
   const s = useModels()
-  const ref = useRef<HTMLDialogElement>(null)
   const [catalog, showCatalog] = useState<boolean>()
-  useEffect(() => {
-    ref.current?.showModal()
-  }, [])
   const available = s ? models.filter((m) => onDisk(m, s)) : []
   const browse = catalog ?? !available.length
   const packs = browse
     ? [...models].sort((a, b) => Number(b.id === s?.recommended) - Number(a.id === s?.recommended))
     : available
   return (
-    <dialog ref={ref} className="models" aria-labelledby="model-heading" onCancel={close}>
+    <main className="models page-content" aria-labelledby="model-heading">
       <div className="manager-head">
-        <h3 id="model-heading">
-          <Cpu />
-          {t.manager}
-        </h3>
-        <button aria-label={t.closeManager} onClick={close}>
-          <X />
+        <button className="back-models" onClick={close} autoFocus>
+          <ArrowLeft />
+          {backLabel}
         </button>
       </div>
+      <h1 id="model-heading">{t.manager}</h1>
       {s && (
         <>
           <p>{s.runtime ? t.note : t.noEngine}</p>
-          <div className="storage-totals">
+          <section className="card model-overview">
             <div>
-              {t.spaceUsed}
-              <strong>{bytes(occupied(s), t)}</strong>
-            </div>
-            <div>
-              {t.resources.disk}
-              <strong>{s.resources.disk === undefined ? '—' : bytes(s.resources.disk, t)}</strong>
-            </div>
-          </div>
-          <div className="pack-head">
-            <span>llama.cpp · b13525</span>
-            <select
-              aria-label={t.local}
-              disabled={!!s.progress}
-              value={s.cpu ? 'cpu' : 'auto'}
-              onChange={(e) => run(e.target.value === 'cpu' ? 'cpu' : 'auto')}
-            >
-              <option value="auto">{t.auto}</option>
-              <option value="cpu">{t.cpu}</option>
-            </select>
-          </div>
-          {s.active && (
-            <p className="device-status" role="status">
-              {s.device ? (
-                <>
-                  <strong>{s.device === 'CPU' ? 'CPU' : 'GPU · Vulkan'}</strong>
-                  {s.gpuName && ' · ' + s.gpuName}
-                </>
-              ) : (
-                t.idle
+              <div className="storage-totals">
+                <div>
+                  {t.spaceUsed}
+                  <strong>{bytes(occupied(s), t)}</strong>
+                </div>
+                <div>
+                  {t.resources.disk}
+                  <strong>
+                    {s.resources.disk === undefined ? '—' : bytes(s.resources.disk, t)}
+                  </strong>
+                </div>
+              </div>
+              <div className="folder">
+                <div>
+                  <strong>{t.installedAi}</strong>
+                  <span>{s.folder}</span>
+                </div>
+                <button title={t.folder} onClick={() => run('folder')}>
+                  <FolderOpen />
+                </button>
+              </div>
+              {s.legacyFiles && (
+                <p className="model-error" role="alert">
+                  {t.legacyFiles}
+                </p>
               )}
-            </p>
-          )}
-          <div className="folder">
-            <div>
-              <strong>{t.installedAi}</strong>
-              <span>{s.folder}</span>
             </div>
-            <button title={t.folder} onClick={() => run('folder')}>
-              <FolderOpen />
-            </button>
-          </div>
-          <p>{t.activeHint}</p>
-          {!s.cpu && s.resources.gpu && (
-            <p className="detected">
-              {t.resources.detected} · {s.resources.gpu.name}
-            </p>
-          )}
-          <Transfer s={s} t={t} />
-          <div className="model-tabs">
-            <button aria-pressed={!browse} onClick={() => showCatalog(false)}>
-              {t.onDevice} · {available.length}
-            </button>
-            <button aria-pressed={browse} onClick={() => showCatalog(true)}>
-              {t.catalog} · {models.length}
-            </button>
-          </div>
-          {!browse && !available.length && <p>{t.emptyPacks}</p>}
-          {packs.map((model) => (
-            <Pack key={model.id} model={model} t={t} s={s} />
-          ))}
+            <div>
+              <div className="pack-head">
+                <span>llama.cpp · b13525</span>
+                <select
+                  aria-label={t.local}
+                  disabled={!!s.progress}
+                  value={s.cpu ? 'cpu' : 'auto'}
+                  onChange={(e) => run(e.target.value === 'cpu' ? 'cpu' : 'auto')}
+                >
+                  <option value="auto">{t.auto}</option>
+                  <option value="cpu">{t.cpu}</option>
+                </select>
+              </div>
+              {s.active && (
+                <p className="device-status" role="status">
+                  {s.device ? (
+                    <>
+                      <strong>{s.device === 'CPU' ? 'CPU' : 'GPU · Vulkan'}</strong>
+                      {s.gpuName && ' · ' + s.gpuName}
+                    </>
+                  ) : (
+                    t.idle
+                  )}
+                </p>
+              )}
+              {!s.cpu && s.resources.gpu && s.resources.gpu.name !== s.gpuName && (
+                <p className="detected">
+                  {t.resources.detected} · {s.resources.gpu.name}
+                </p>
+              )}
+              <p>{t.activeHint}</p>
+            </div>
+          </section>
+          <section className="card model-collection" aria-label={t.catalogModels}>
+            <Transfer s={s} t={t} />
+            <div className="model-tabs">
+              <button aria-pressed={!browse} onClick={() => showCatalog(false)}>
+                {t.onDevice} · {available.length}
+              </button>
+              <button aria-pressed={browse} onClick={() => showCatalog(true)}>
+                {t.catalog} · {models.length}
+              </button>
+            </div>
+            {!browse && !available.length && <p>{t.emptyPacks}</p>}
+            {packs.map((model) => (
+              <Pack key={model.id} model={model} t={t} s={s} />
+            ))}
+          </section>
         </>
       )}
-    </dialog>
+    </main>
   )
 }
-export function ModelActivity({ t }: { t: Labels }) {
-  const s = useModels(),
-    setup = useContext(Setup)
+export function ModelActivity({ t, openModels }: { t: Labels; openModels: () => void }) {
+  const s = useModels()
   if (!s?.progress && !s?.error) return null
   return (
-    <button className="model-activity" onClick={setup}>
+    <button className="model-activity" onClick={openModels}>
       {s.progress
         ? t[s.progress.phase] +
           ' · ' +

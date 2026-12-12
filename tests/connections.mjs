@@ -52,7 +52,8 @@ try {
   assert.equal(await find('#provider').count(), 0)
   await shot('ai-off')
   await click('.open-models')
-  await find('.models').waitFor()
+  await find('main.models').waitFor()
+  assert.equal(await find('.back-models').innerText(), 'До налаштувань AI')
   await w.keyboard.press('Escape')
   await click('#ai-enabled')
   await click('.instruction-options summary')
@@ -62,7 +63,8 @@ try {
   await modelStatus.waitFor()
   const initial = await modelStatus.innerText()
   const state = await w.evaluate(() => window.studio.aiStatus())
-  const [sample] = JSON.parse(readFileSync('licenses/assistant.json', 'utf8')).models
+  const { models } = JSON.parse(readFileSync('licenses/assistant.json', 'utf8'))
+  const [sample, second] = models
   const sendStatus = (next) =>
     app.evaluate(
       ({ BrowserWindow }, next) =>
@@ -99,6 +101,59 @@ try {
   await sendStatus(installed)
   await find('.pack-downloaded').first().waitFor()
   await shot('ai-disk')
+  const gpuName = 'Test GPU'
+  const preview = {
+    ...installed,
+    active: sample.id,
+    loaded: sample.id,
+    device: 'Vulkan',
+    gpuName,
+    resources: {
+      ...installed.resources,
+      gpu: { name: gpuName, free: 22 * 1024 ** 3, shared: false },
+    },
+    files: { ...installed.files },
+  }
+  for (const file of second.files)
+    preview.files[file.filename] = { size: file.bytes, valid: false, partial: 0 }
+  await sendStatus(preview)
+  await find('.ai-pack.current').waitFor()
+  assert.equal(await find('.model-overview .detected').count(), 0)
+  const checkList = async (count) => {
+    const cards = find('.model-collection .ai-pack')
+    assert.equal(await cards.count(), count)
+    assert.ok(
+      await cards.evaluateAll((nodes) =>
+        nodes.every((node, index) => {
+          const rect = node.getBoundingClientRect()
+          return (
+            node.scrollWidth <= node.clientWidth &&
+            (!index || rect.top >= nodes[index - 1].getBoundingClientRect().bottom)
+          )
+        }),
+      ),
+    )
+  }
+  await click('.model-tabs button:first-child')
+  await checkList(2)
+  await shot('ai-list')
+  await click('.model-tabs button:last-child')
+  await checkList(models.length)
+  await click('.models details summary')
+  await checkList(models.length)
+  const size = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize())
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(910, 680))
+  await w.waitForFunction(() => innerWidth < 940)
+  await checkList(models.length)
+  assert.ok(await find('main.models').evaluate((page) => page.scrollWidth <= page.clientWidth))
+  await find('.ai-pack')
+    .first()
+    .evaluate((card) => card.scrollIntoView({ block: 'center' }))
+  await shot('ai-list-narrow')
+  await app.evaluate(
+    ({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(...size),
+    size,
+  )
   await sendStatus(state)
   await w.keyboard.press('Escape')
   await click('.instruction-options summary')
@@ -307,6 +362,12 @@ try {
   }
   await find('#provider').selectOption('openai')
   await find('#provider-key').fill('test-session-value')
+  await find('#remember-key').uncheck()
+  await click('.open-models')
+  await click('.back-models')
+  assert.equal(await find('#provider-key').inputValue(), 'test-session-value')
+  assert.equal(await find('#remember-key').isChecked(), false)
+  await find('#remember-key').check()
   await click('.probe')
   await find('#model-list').waitFor()
   await click('.save-provider')

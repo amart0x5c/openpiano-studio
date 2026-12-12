@@ -24,7 +24,6 @@
 .assistant form,
 .pack-actions,
 .transfer > div,
-.models h3,
 .pack-head,
 .pack-head span,
 .first-ai {
@@ -174,15 +173,8 @@
 .models {
   font-size: 13px;
 }
-.models h3 {
-  font-size: 16px;
-}
-.models .setting {
-  font-size: 13px;
-  gap: 14px;
-}
 .models .folder {
-  margin: 15px 0;
+  margin: 12px 0 0;
 }
 .models .pack-head {
   flex-wrap: wrap;
@@ -203,21 +195,31 @@
   font-size: 12px;
   color: var(--teal);
 }
-.models .ai-pack {
-  padding: 14px;
+.ai-pack {
+  padding: 16px 18px;
   border: 1px solid var(--line);
   border-radius: 13px;
-  margin-top: 12px;
+  background: #fafbfe;
 }
 .ai-pack.current {
-  border-color: #8c7de1;
-  background: #fbfaff;
+  border-color: #9283ef;
+  background: #f8f7ff;
 }
-.pack-fit {
+.ai-pack .pack-head strong {
+  font-size: 15px;
+  font-weight: 800;
+}
+.ai-pack .pack-head span {
+  font-weight: 680;
+}
+.ai-pack .requirements {
   border-block: 1px solid var(--line);
-  padding: 9px 0;
-  margin-top: 9px;
-  font-size: 12px;
+  padding: 12px 0;
+  margin-top: 12px;
+  align-items: center;
+}
+.ai-pack button.chip {
+  background: #edeff7;
 }
 .first-fit summary {
   color: #5041a5;
@@ -225,9 +227,12 @@
   font-weight: 700;
   cursor: pointer;
 }
-.requirements {
+.requirements,
+.memory-info {
   display: grid;
   gap: 5px;
+}
+.requirements {
   margin-top: 6px;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -283,11 +288,20 @@
 .ai-pack p {
   font-size: 12px;
   color: var(--muted);
-  margin: 6px 0;
+  margin-top: 5px;
+}
+.ai-pack .pack-state {
+  color: #535d78;
 }
 .ai-pack summary {
   color: var(--purple);
   cursor: pointer;
+  font-size: 12px;
+  font-weight: 630;
+  width: fit-content;
+}
+.ai-pack details[open] summary {
+  margin-bottom: 10px;
 }
 .model-file {
   border-top: 1px solid var(--line);
@@ -513,11 +527,9 @@
   }
 }
 
-dialog.models {
-  width: 700px;
-  padding: 0 26px 24px;
+.models.page-content {
+  padding-top: 0;
 }
-.models .manager-head,
 .model-summary {
   display: flex;
   justify-content: space-between;
@@ -528,18 +540,61 @@ dialog.models {
 .models .manager-head {
   position: sticky;
   top: 0;
-  background: white;
-  padding: 16px 0 10px;
+  background: #f3f4f9;
+  padding: 12px 0;
   z-index: 1;
 }
-.models h3 {
-  margin: 0;
-  font-size: 19px;
+.back-models {
+  margin-left: -10px;
+  color: var(--purple);
+  font-weight: 700;
+}
+.models > p {
+  color: var(--muted);
+  margin: 8px 0 18px;
+}
+.model-overview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
+  padding: 20px;
+  gap: 20px;
+}
+.model-overview p {
+  margin-top: 8px;
+}
+.model-collection {
+  container: models / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  margin-top: 16px;
+  padding: 15px 20px 20px;
+}
+@container models (min-width: 700px) {
+  .ai-pack .requirements {
+    grid-template-columns: 1.12fr 1fr;
+    gap: 22px;
+  }
+  .memory-info [data-fit] {
+    grid-template-columns: 1fr 1fr auto;
+  }
+  .disk-info {
+    grid-template-columns: 1fr auto auto;
+    border: 0;
+    border-left: 1px solid var(--line);
+    padding: 5px 0 5px 24px;
+    margin: 0;
+    gap: 9px;
+  }
+  .requirements .disk-info > div {
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    column-gap: inherit;
+  }
 }
 .models .storage-totals {
   display: flex;
-  gap: 15px;
-  margin: 16px 0;
+  gap: 12px;
 }
 .storage-totals div {
   flex: 1;
@@ -554,14 +609,15 @@ dialog.models {
   font-size: 18px;
   margin-top: 3px;
 }
-.models .model-tabs {
+.model-tabs {
   display: flex;
-  margin-top: 16px;
+  margin-bottom: 2px;
   border-bottom: 1px solid var(--line);
 }
 .model-tabs button {
   flex: 1;
-  border-radius: 0;
+  min-height: 38px;
+  border-radius: 9px 9px 0 0;
   border-bottom: 2px solid transparent;
 }
 .model-tabs button[aria-pressed='true'] {
@@ -570,12 +626,6 @@ dialog.models {
 }
 .models .folder > div {
   min-width: 0;
-}
-.models .pack-description {
-  color: var(--muted);
-}
-.models .pack-actions {
-  gap: 6px;
 }
 .model-summary .open-models {
   white-space: normal;

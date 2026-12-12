@@ -1,6 +1,6 @@
 import { startOffline } from './start.mjs'
 // Optional offline measurement, not a CI pass/fail test. Run after building
-// the portable app and installing both model pairs in .studio/Models/Assistant.
+// the portable app and installing both model pairs in .studio/Models.
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { link, rm } from 'node:fs/promises'
@@ -176,7 +176,7 @@ try {
   await w.locator('.hit').first().waitFor()
   const cases = await prepare(w)
   const state = await w.evaluate(() => window.studio.aiStatus())
-  const folder = resolve('.studio/Models/Assistant')
+  const folder = resolve('.studio/Models')
   for (const name of readdirSync(folder))
     if (name.endsWith('.gguf') && Object.hasOwn(state.files, name))
       await link(join(folder, name), join(state.folder, name))

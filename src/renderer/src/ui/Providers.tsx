@@ -485,19 +485,26 @@ function Connection({ role, t, start, status }: ConnectionProps) {
       if (seq === request.current) wait(undefined)
     }
   }
+  const connection = useRef<{ provider: Provider; address: string }>(null)
   useEffect(() => {
-    setList([])
-    setHasKey(false)
-    setUnreadable(false)
-    const persist = localStorage.getItem(preference) !== 'true'
-    setRemember(persist)
-    setSavedRemember(persist)
-    typeId(false)
-    write('')
-    fail('')
-    notify('')
-    wait(undefined)
-    if (!builtin && endpoint(route)) void run('status')
+    // Returning from the model page reconnects effects. Only a changed endpoint
+    // should clear the form, including a key the user has not saved yet.
+    const same = connection.current?.provider === provider && connection.current.address === address
+    if (!same) {
+      connection.current = { provider, address }
+      setList([])
+      setHasKey(false)
+      setUnreadable(false)
+      const persist = localStorage.getItem(preference) !== 'true'
+      setRemember(persist)
+      setSavedRemember(persist)
+      typeId(false)
+      write('')
+      fail('')
+      notify('')
+      wait(undefined)
+    }
+    if (!builtin && endpoint(route) && (!same || busy)) void run('status')
     return () => {
       request.current++
     }

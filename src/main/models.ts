@@ -10,6 +10,7 @@ import {
 } from 'node:fs'
 import { open, rename, statfs, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
+import { migrateModels } from './modelFiles'
 import { available, probeGpu } from './hardware'
 import { recommend } from '../shared/resources'
 import {
@@ -40,7 +41,7 @@ export class ModelStore {
     private send: (state: Status) => void,
     private reset: () => void,
   ) {
-    this.folder = join(root, 'Models', 'Assistant')
+    this.folder = join(root, 'Models')
     mkdirSync(this.folder, { recursive: true })
     this.settings = join(root, 'Runtime', 'assistant.json')
     let prefs: Partial<Status> = {}
@@ -51,6 +52,7 @@ export class ModelStore {
     }
     this.status = {
       folder: this.folder,
+      legacyFiles: migrateModels(this.folder),
       runtime: existsSync(executable),
       revisions: prefs.revisions ?? {},
       files: {},

@@ -1,12 +1,18 @@
 import { _electron as electron } from 'playwright-core'
 import { resolve } from 'node:path'
 import { readFileSync } from 'node:fs'
-import { rm } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 
 const packaged = process.argv.includes('--portable')
 const base = packaged ? 'release/OpenPianoStudio' : '.studio'
 const id = crypto.randomUUID()
+const modelDir = resolve(base, 'Temp', 'Smoke-' + id, 'Models')
+const filename = JSON.parse(readFileSync('licenses/assistant.json', 'utf8')).models[0].files[0]
+  .filename
+const legacy = resolve(modelDir, 'Assistant')
+await mkdir(legacy, { recursive: true })
+await writeFile(resolve(legacy, filename + '.part'), 'partial')
 const app = await electron.launch({
   executablePath: resolve(
     packaged ? base + '/OpenPianoStudio.exe' : 'node_modules/electron/dist/electron.exe',
@@ -162,11 +168,49 @@ try {
   assert.ok(await find('#separate-review').isChecked())
   assert.equal(await find('#model-list').inputValue(), 'test-text')
   assert.equal(await find('#review-model-list').inputValue(), 'test-vision')
+  const settingsPage = find('main.settings')
+  await settingsPage.evaluate((page) => {
+    page.querySelector('.open-models').scrollIntoView({ block: 'center' })
+  })
+  const scroll = await settingsPage.evaluate((page) => page.scrollTop)
+  assert.ok(scroll > 0)
+  await click('.open-models')
+  await find('main.models').waitFor()
+  assert.equal(await find('dialog[open]').count(), 0)
+  assert.equal(await settingsPage.isVisible(), false)
+  await click('.back-models')
+  await settingsPage.waitFor()
+  assert.equal(await settingsPage.evaluate((page) => page.scrollTop), scroll)
+  assert.ok(await find('.open-models').evaluate((button) => button === document.activeElement))
+  assert.equal(await find('#review-model-list').inputValue(), 'test-vision')
   await click('[data-section=components]')
   await click('.open-models')
-  await find('dialog.models').waitFor()
+  await find('main.models .folder').waitFor()
+  assert.equal(await find('.back-models').innerText(), 'До компонентів та файлів')
+  assert.equal((await state()).folder, modelDir)
+  assert.equal((await state()).files[filename].partial, 7)
+  assert.equal(await find('.models .folder span').innerText(), modelDir)
+  assert.equal(await find('.models .ai-pack').count(), 1)
+  await click('.models details summary')
+  assert.equal(await find('.models').evaluate((page) => page.scrollWidth > page.clientWidth), false)
   await w.keyboard.press('Escape')
   await find('.model-summary').waitFor()
+  await click('[data-nav=library]')
+  const search = find('.library-search input')
+  await search.fill('Review')
+  await app.evaluate(
+    ({ BrowserWindow }, snapshot) =>
+      BrowserWindow.getAllWindows()[0].webContents.send('ai:status', snapshot),
+    { ...(await state()), progress: { phase: 'downloading', id: 'gemma', bytes: 5, total: 10 } },
+  )
+  await click('.model-activity')
+  await find('main.models').waitFor()
+  assert.equal(await search.isVisible(), false)
+  assert.equal(await find('.back-models').innerText(), 'До попередньої сторінки')
+  await click('.back-models')
+  await search.waitFor()
+  assert.equal(await search.inputValue(), 'Review')
+  console.log('Model page return paths, scroll, provider selection and library search passed')
   // Exercise the download control without a network transfer or writing a pack.
   const simulated = {
     ...(await state()),

@@ -130,6 +130,7 @@ try {
   assert.ok(await find('[data-mode=train]').isEnabled())
   await checkDisabled('[data-mode=perform]')
   assert.equal(await find('[data-mode=perform] small').count(), 0)
+  assert.match(await find('[data-mode=perform]').getAttribute('title'), /в одній із наступних версій/)
   assert.equal(await find('.assistant-toggle').count(), 0)
   assert.equal(await find('[data-nav=exercises]').isEnabled(), true)
   assert.equal(await find('[data-nav=session]').getAttribute('aria-pressed'), 'true')
@@ -274,10 +275,7 @@ try {
   await find('section .setting select').first().selectOption('en')
   await nav('session')
   await checkDisabled('[data-mode=perform]')
-  assert.match(
-    await find('[data-mode=perform]').getAttribute('title'),
-    /Unavailable in this version/,
-  )
+  assert.match(await find('[data-mode=perform]').getAttribute('title'), /in a future update/)
   assert.equal(await find('[data-nav=exercises]').getAttribute('title'), 'Exercises')
   await nav('settings')
   await find('section .setting select').first().selectOption('uk')

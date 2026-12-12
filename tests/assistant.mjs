@@ -1,6 +1,6 @@
 import { startOffline } from './start.mjs'
 // --models exercises the original pair of packs. --catalog also tests newer packs.
-// Existing files from .studio/Models/Assistant are linked into an isolated profile.
+// Existing files from .studio/Models are linked into an isolated profile.
 import { _electron as electron } from 'playwright-core'
 import { resolve, join } from 'node:path'
 import { readFileSync, readdirSync } from 'node:fs'
@@ -72,7 +72,7 @@ try {
   const state = await w.evaluate(() => window.studio.aiStatus())
   if (real) {
     assert.ok(state.runtime)
-    const folder = resolve('.studio/Models/Assistant')
+    const folder = resolve('.studio/Models')
     for (const name of readdirSync(folder))
       if (name.endsWith('.gguf') && Object.hasOwn(state.files, name))
         await link(join(folder, name), join(state.folder, name))

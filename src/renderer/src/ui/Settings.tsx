@@ -1,7 +1,7 @@
 import { MidiSettings } from './Midi'
 import { ProviderEditor } from './Providers'
 import type { Role } from '../../../shared/providers'
-import { ModelManager, ModelSummary } from './Models'
+import { ModelSummary } from './Models'
 import { useState, type ReactNode } from 'react'
 import {
   SlidersHorizontal,
@@ -81,7 +81,7 @@ export type Configure = (changes: Partial<Preferences>) => void
 type Props = {
   noteLang: Lang
   providerRole?: Role
-  components: boolean
+  openModels: (backLabel: string) => void
   info: StudioInfo
   t: Strings
   language: ReactNode
@@ -102,7 +102,7 @@ const sections = [
 
 export function Settings({
   noteLang,
-  components,
+  openModels,
   providerRole,
   info,
   t,
@@ -112,10 +112,8 @@ export function Settings({
   changeWorkspace,
   onError,
 }: Props) {
-  const [manager, showManager] = useState(components)
-  const openModels = () => showManager(true)
   const [section, pick] = useState<(typeof sections)[number][0]>(
-    components ? 'components' : providerRole ? 'assistant' : 'general',
+    providerRole ? 'assistant' : 'general',
   )
   const [saved, setSaved] = useState(
     () => localStorage.getItem('instruction') || defaultInstruction,
@@ -215,7 +213,11 @@ export function Settings({
             </>
           )}
           {section === 'assistant' && (
-            <ProviderEditor t={t} openModels={openModels} focusReview={providerRole === 'review'}>
+            <ProviderEditor
+              t={t}
+              openModels={() => openModels(t.ai.backToAI)}
+              focusReview={providerRole === 'review'}
+            >
               <div className="instruction-editor">
                 <label htmlFor="chat-instruction">{t.chatInstruction}</label>
                 <p>{t.instructionHelp}</p>
@@ -292,7 +294,7 @@ export function Settings({
           )}
           {section === 'components' && (
             <>
-              <ModelSummary t={t.ai} openModels={openModels} />
+              <ModelSummary t={t.ai} openModels={() => openModels(t.ai.backToComponents)} />
               <hr />
               <div className="component">
                 <MessageCircle />
@@ -384,7 +386,6 @@ export function Settings({
           )}
         </section>
       </div>
-      {manager && <ModelManager t={t.ai} close={() => showManager(false)} />}
     </main>
   )
 }

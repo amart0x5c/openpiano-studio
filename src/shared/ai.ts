@@ -31,6 +31,7 @@ export type AiSwitch = (typeof aiSwitches)[number]
 export type Status = Record<AiSwitch, boolean> & {
   loaded?: string
   folder: string
+  legacyFiles?: boolean
   runtime: boolean
   active: string
   recommended: string
