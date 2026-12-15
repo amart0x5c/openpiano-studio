@@ -27,7 +27,7 @@ try {
   console.log('Version', profile.version)
   await startOffline(w, true)
   await find('.hit').first().waitFor()
-  const xml = readFileSync('docs/research/reference.musicxml', 'utf8')
+  const xml = readFileSync('assets/demo/reference.musicxml', 'utf8')
   const pages = Array.from({ length: 10 }, () => ({ xml }))
   await w.evaluate((pages) => window.studio.save({ title: 'Score view test', pages }), pages)
   await find('[data-nav=library]').click()
@@ -112,7 +112,7 @@ try {
       { ...state, active: 'gemma', autoReview: false },
     )
     const image =
-      'data:image/png;base64,' + readFileSync('docs/research/piano.png').toString('base64')
+      'data:image/png;base64,' + readFileSync('assets/demo/piano.png').toString('base64')
     const points = JSON.parse(readFileSync('src/renderer/src/music/demo-points.json', 'utf8'))
     let point = 0
     const mapped = xml.replace(

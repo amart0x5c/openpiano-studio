@@ -32,8 +32,8 @@ import { parsePiece } from './music/score'
 import { lastSession, type LastSession } from './ui/session'
 import { Player } from './ui/Player'
 import { Import } from './ui/Import'
-import xml from '../../../docs/research/reference.musicxml?raw'
-import image from '../../../docs/research/piano.png'
+import xml from '../../../assets/demo/reference.musicxml?raw'
+import image from '../../../assets/demo/piano.png'
 
 const demoPiece = { title: 'First Light', pages: [{ xml, image }] }
 type DialogKind = 'welcome' | 'import' | 'delete-piece' | 'rename-piece' | null

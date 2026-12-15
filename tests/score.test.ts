@@ -6,7 +6,7 @@ import { canOpenExercise, exerciseSelection } from '../src/renderer/src/music/ex
 import { label, languages } from '../src/renderer/src/i18n'
 import positions from '../src/renderer/src/music/demo-points.json'
 
-const xml = readFileSync('docs/research/reference.musicxml', 'utf8')
+const xml = readFileSync('assets/demo/reference.musicxml', 'utf8')
 const demo = parsePiece({ title: 'Demo', pages: [{ xml }] })
 
 test('the reference has 12 four-beat measures across both staves', () => {

@@ -288,7 +288,7 @@ try {
   assert.equal(await at(), pausedAt)
   assert.match(await find('.hit').first().getAttribute('title'), /^[A-G]/)
   await click('header .primary')
-  const scoreXml = readFileSync('docs/research/reference.musicxml', 'utf8')
+  const scoreXml = readFileSync('assets/demo/reference.musicxml', 'utf8')
   const repeatXml = scoreXml.replace(
     '</measure>',
     '<barline location="right"><repeat direction="backward"/></barline></measure>',
@@ -374,7 +374,7 @@ try {
     assert.ok(profile.engine)
     await click('header .primary')
     const pdf = '.studio/scan.pdf'
-    const png = 'docs/research/piano.png'
+    const png = 'assets/demo/piano.png'
     await find('input[type=file]').setInputFiles([png, existsSync(pdf) ? pdf : png])
     await find('.thumb:nth-of-type(2)').waitFor()
     assert.ok(await find('.scan-fingering input').isChecked())

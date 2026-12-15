@@ -83,7 +83,7 @@ try {
   await click('[data-nav=session]')
   assert.equal(await find('.assistant textarea').inputValue(), 'What is this?')
   await click('.assistant-head button:last-child')
-  const xml = readFileSync('docs/research/reference.musicxml', 'utf8')
+  const xml = readFileSync('assets/demo/reference.musicxml', 'utf8')
   const marked = xml
     .replace(
       '<note>',
@@ -155,7 +155,7 @@ try {
     await capture('ai-natural')
     await click('.assistant-head button:last-child')
     const image =
-      'data:image/png;base64,' + readFileSync('docs/research/piano.png').toString('base64')
+      'data:image/png;base64,' + readFileSync('assets/demo/piano.png').toString('base64')
     await w.evaluate((page) => window.studio.save({ title: 'Scan review', pages: [page] }), {
       image,
       xml,
@@ -252,7 +252,7 @@ try {
   } else {
     await click('.assistant-head button:last-child')
     const image =
-      'data:image/png;base64,' + readFileSync('docs/research/piano.png').toString('base64')
+      'data:image/png;base64,' + readFileSync('assets/demo/piano.png').toString('base64')
     await w.evaluate(
       async (page) => {
         const entry = await window.studio.save({ title: 'Completed review', pages: [page] })

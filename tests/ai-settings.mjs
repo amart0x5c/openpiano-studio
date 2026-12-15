@@ -81,9 +81,9 @@ try {
   assert.equal((await state()).reviewEnabled, false)
   assert.equal((await state()).enabled, true)
   assert.equal(await w.evaluate(() => localStorage.separateReview), 'false')
-  const xml = readFileSync('docs/research/reference.musicxml', 'utf8')
+  const xml = readFileSync('assets/demo/reference.musicxml', 'utf8')
   const image =
-    'data:image/png;base64,' + readFileSync('docs/research/piano.png').toString('base64')
+    'data:image/png;base64,' + readFileSync('assets/demo/piano.png').toString('base64')
   await w.evaluate((page) => window.studio.save({ title: 'Review toggle', pages: [page] }), {
     xml,
     image,

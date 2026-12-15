@@ -9,7 +9,7 @@ import { _electron as electron } from 'playwright-core'
 import init from 'verovio/wasm'
 import { VerovioToolkit } from 'verovio/esm'
 
-const source = readFileSync('docs/research/reference.musicxml', 'utf8')
+const source = readFileSync('assets/demo/reference.musicxml', 'utf8')
 // Each entry is a bar number and the printed mark at its start. Keep the
 // number of visible targets below the application's ten-observation limit.
 const studies = [

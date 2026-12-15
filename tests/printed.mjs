@@ -44,7 +44,7 @@ try {
 
   // Engrave our own music. The first two imports receive only the resulting pixels.
   // An unusual starting finger makes the two plans visibly different.
-  const xml = readFileSync('docs/research/reference.musicxml', 'utf8')
+  const xml = readFileSync('assets/demo/reference.musicxml', 'utf8')
   const doc = new JSDOM(xml, { contentType: 'text/xml' }).window.document
   const melody = Array.from(doc.querySelectorAll('note')).filter(
     (n) => n.querySelector('staff')?.textContent === '1',

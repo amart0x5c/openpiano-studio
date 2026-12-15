@@ -259,9 +259,9 @@ try {
   await click('[data-mode=study]')
   await click('.restart')
   console.log('MIDI practice, chords, pedal, disconnect, on-screen fallback and reconnect passed')
-  const xml = readFileSync('docs/research/reference.musicxml', 'utf8')
+  const xml = readFileSync('assets/demo/reference.musicxml', 'utf8')
   const image =
-    'data:image/png;base64,' + readFileSync('docs/research/piano.png').toString('base64')
+    'data:image/png;base64,' + readFileSync('assets/demo/piano.png').toString('base64')
   const entry = await w.evaluate((piece) => window.studio.save(piece), {
     title: 'Connection study',
     pages: [{ xml, image }],
