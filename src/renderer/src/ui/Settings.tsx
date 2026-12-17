@@ -1,3 +1,4 @@
+import { Mark } from './Mark'
 import { MidiSettings } from './Midi'
 import { ProviderEditor } from './Providers'
 import type { Role } from '../../../shared/providers'
@@ -12,6 +13,8 @@ import {
   FolderOpen,
   Boxes,
   ScrollText,
+  Info,
+  ExternalLink,
   Play,
   AudioLines,
   ScanLine,
@@ -98,6 +101,7 @@ const sections = [
   ['folders', FolderOpen],
   ['components', Boxes],
   ['credits', ScrollText],
+  ['about', Info],
 ] as const
 
 export function Settings({
@@ -272,7 +276,11 @@ export function Settings({
                     min="0"
                     max="100"
                     value={Math.round(prefs.volume * 100)}
-                    style={{ '--fill': prefs.volume * 100 + '%' } as React.CSSProperties}
+                    style={
+                      {
+                        '--fill': prefs.volume * 100 + '%',
+                      } as React.CSSProperties
+                    }
                     onChange={(e) => configure({ volume: +e.target.value / 100 })}
                   />
                   <b>{Math.round(prefs.volume * 100)}%</b>
@@ -360,6 +368,47 @@ export function Settings({
                 </span>
               </div>
             </>
+          )}
+          {section === 'about' && (
+            <div className="about-studio">
+              <div className="about-title">
+                <Mark />
+                <div>
+                  <strong>OpenPiano Studio</strong>
+                  <p>
+                    {t.version} {info.version} · AGPL-3.0-only
+                  </p>
+                </div>
+              </div>
+              <p>{t.aboutText}</p>
+              <div className="about-authors">
+                {t.developers}
+                {(['amart0x5c', 'hex-wave-ai'] as const).map((author) => (
+                  <button
+                    key={author}
+                    onClick={() => window.studio.openProjectLink(author).catch(onError)}
+                  >
+                    @{author}
+                  </button>
+                ))}
+              </div>
+              <div className="about-links">
+                {(
+                  [
+                    ['repository', 'GitHub'],
+                    ['releases', t.releases],
+                    ['issues', t.reportIssue],
+                  ] as const
+                ).map(([id, title]) => (
+                  <button key={id} onClick={() => window.studio.openProjectLink(id).catch(onError)}>
+                    {title} <ExternalLink />
+                  </button>
+                ))}
+                <button onClick={() => pick('credits')}>
+                  <ScrollText /> {t.credits}
+                </button>
+              </div>
+            </div>
           )}
           {section === 'credits' && (
             <div className="notices">

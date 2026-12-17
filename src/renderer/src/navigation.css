@@ -528,3 +528,39 @@ header .primary {
     min-height: 68px;
   }
 }
+
+.about-studio {
+  display: grid;
+  gap: 18px;
+}
+.about-title,
+.about-authors,
+.about-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.about-title .mark {
+  width: 60px;
+  color: var(--purple);
+}
+.about-title strong {
+  font: 700 22px var(--serif);
+}
+.about-title p,
+.about-authors {
+  color: var(--muted);
+}
+.about-authors button {
+  padding: 0;
+  background: transparent;
+  color: var(--purple);
+}
+.about-authors button:hover {
+  text-decoration: underline;
+}
+.about-links {
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+}

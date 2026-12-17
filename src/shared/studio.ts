@@ -17,7 +17,12 @@ export type PrintedFingering = {
 export type PrintedAction = 'scan' | { enabled: boolean } | { visible: boolean }
 export type ScorePage = { xml: string; image?: string }
 export type Piece = { title: string; pages: ScorePage[] }
-export type Entry = { id: string; title: string; date: number; pageCount: number }
+export type Entry = {
+  id: string
+  title: string
+  date: number
+  pageCount: number
+}
 export type StudioInfo = {
   root: string
   workspace: string
@@ -85,6 +90,9 @@ export interface Studio {
   save(piece: Piece, scanFingering?: boolean): Promise<Entry>
   recognize(image: string): Promise<string>
   cancel(): Promise<void>
+  openProjectLink(
+    link: 'repository' | 'releases' | 'issues' | 'amart0x5c' | 'hex-wave-ai',
+  ): Promise<void>
   openFolder(which: 'workspace' | 'engine' | 'fingering' | 'assistant' | 'root'): Promise<void>
   chooseWorkspace(): Promise<StudioInfo>
 }

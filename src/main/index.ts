@@ -170,6 +170,19 @@ app.whenReady().then(async () => {
   ipcMain.handle('fingering', (_, keys) => engine.fingering(keys))
   ipcMain.handle('recognize', (_, image) => engine.recognize(image))
   ipcMain.handle('recognize:cancel', () => engine.cancel())
+  const repository = 'https://github.com/amart0x5c/openpiano-studio'
+  const links = new Map([
+    ['repository', repository],
+    ['releases', repository + '/releases'],
+    ['issues', repository + '/issues'],
+    ['amart0x5c', 'https://github.com/amart0x5c'],
+    ['hex-wave-ai', 'https://github.com/hex-wave-ai'],
+  ])
+  ipcMain.handle('project-link', (_, key) => {
+    const url = links.get(key)
+    if (!url) throw new Error('Unknown project link')
+    return shell.openExternal(url)
+  })
   ipcMain.handle('open-folder', async (_, which) => {
     const error = await shell.openPath(
       which === 'workspace'

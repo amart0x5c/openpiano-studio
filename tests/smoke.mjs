@@ -118,7 +118,13 @@ try {
   await click('.zoom')
   console.log('Zoom and pan passed')
   // Simulate a workspace with a saved exercise from 0.2.0.
-  const previousExercise = { pieceId: 'demo', first: 5, last: 7, tempo: 75, staff: 1 }
+  const previousExercise = {
+    pieceId: 'demo',
+    first: 5,
+    last: 7,
+    tempo: 75,
+    staff: 1,
+  }
   await w.evaluate((item) => window.studio.exercise(item, false), previousExercise)
   async function checkDisabled(selector) {
     const button = find(selector)
@@ -130,7 +136,10 @@ try {
   assert.ok(await find('[data-mode=train]').isEnabled())
   await checkDisabled('[data-mode=perform]')
   assert.equal(await find('[data-mode=perform] small').count(), 0)
-  assert.match(await find('[data-mode=perform]').getAttribute('title'), /в одній із наступних версій/)
+  assert.match(
+    await find('[data-mode=perform]').getAttribute('title'),
+    /в одній із наступних версій/,
+  )
   assert.equal(await find('.assistant-toggle').count(), 0)
   assert.equal(await find('[data-nav=exercises]').isEnabled(), true)
   assert.equal(await find('[data-nav=session]').getAttribute('aria-pressed'), 'true')
@@ -273,6 +282,19 @@ try {
   await nav('settings')
   await capture('settings')
   await find('section .setting select').first().selectOption('en')
+  await click('[data-section=about]')
+  assert.match(await find('.about-title').innerText(), /OpenPiano Studio/)
+  assert.match(await find('.about-title').innerText(), /AGPL-3\.0-only/)
+  assert.ok(
+    (await find('.about-title').innerText()).includes(
+      await w.evaluate(async () => (await window.studio.info()).version),
+    ),
+  )
+  await assert.rejects(
+    w.evaluate(() => window.studio.openProjectLink('https://example.org')),
+    /Unknown project link/,
+  )
+  await capture('about-en')
   await nav('session')
   await checkDisabled('[data-mode=perform]')
   assert.match(await find('[data-mode=perform]').getAttribute('title'), /in a future update/)
@@ -280,7 +302,7 @@ try {
   await nav('settings')
   await find('section .setting select').first().selectOption('uk')
   await find('#notation').selectOption('en')
-  for (const id of ['sound', 'components', 'folders', 'credits']) {
+  for (const id of ['sound', 'components', 'folders', 'about', 'credits']) {
     await click('[data-section=' + id + ']')
     await capture('settings-' + id)
   }

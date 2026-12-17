@@ -32,6 +32,7 @@ const studio: Studio = {
   fingering: (keys) => ipcRenderer.invoke('fingering', keys),
   recognize: (image) => ipcRenderer.invoke('recognize', image),
   cancel: () => ipcRenderer.invoke('recognize:cancel'),
+  openProjectLink: (link) => ipcRenderer.invoke('project-link', link),
   openFolder: (which) => ipcRenderer.invoke('open-folder', which),
   chooseWorkspace: () => ipcRenderer.invoke('choose-workspace'),
 }
