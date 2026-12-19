@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 
 if (process.platform !== 'win32' || process.arch !== 'x64')
-  throw Error('This preview targets Windows x64.')
+  throw Error('OpenPiano Studio targets Windows x64.')
 const root = process.argv.includes('--stage')
   ? '.studio/stage/OpenPianoStudio'
   : 'release/OpenPianoStudio'
@@ -77,6 +77,7 @@ add(
       name: pkg.name,
       productName: pkg.productName,
       version: pkg.version,
+      license: pkg.license,
       type: 'module',
       main: pkg.main,
     }),
@@ -84,7 +85,7 @@ add(
 )
 include('recognition', engine, 'Components/Recognize/')
 for (const file of Object.keys(
-  JSON.parse(readFileSync('licenses/preview.json', 'utf8')).fingering,
+  JSON.parse(readFileSync('licenses/inventory.json', 'utf8')).fingering,
 )) {
   add('fingering', 'Components/Fingering/' + file, join('.studio/Components/Fingering', file))
 }
@@ -93,11 +94,39 @@ for (const file of assistantFiles) {
   const name = 'Components/Assistant/' + file
   add('assistant', name, join('.studio', name))
 }
+add('notices', 'Licenses/OpenPianoStudio/LICENSE', 'LICENSE')
+add('notices', 'Licenses/OpenPianoStudio/THIRD_PARTY.md', 'THIRD_PARTY.md')
+// Include matching source in the portable archive so it remains available offline.
+for (const [name, url, digest] of [
+  [
+    'verovio-6.4.1.tar.gz',
+    'https://codeload.github.com/rism-digital/verovio/tar.gz/fbe8f4695ab0a123cb096e0cf92354b44f7a2fb8',
+    '70c0f38d0889318fc72de27ba6064225441f29ca92aab1ce8a443de94504ae7a',
+  ],
+  [
+    'geos-3.14.1.tar.bz2',
+    'https://download.osgeo.org/geos/geos-3.14.1.tar.bz2',
+    '3c20919cda9a505db07b5216baa980bacdaa0702da715b43f176fb07eff7e716',
+  ],
+]) {
+  const path = join('.studio/sources', name)
+  let source
+  if (existsSync(path)) source = readFileSync(path)
+  else {
+    const response = await fetch(url)
+    if (!response.ok) throw Error(name + ' ' + response.status)
+    source = Buffer.from(await response.arrayBuffer())
+  }
+  if (hash(source) !== digest) throw Error('Source archive changed: ' + name)
+  mkdirSync(dirname(path), { recursive: true })
+  if (!existsSync(path)) writeFileSync(path, source)
+  add('notices', 'Licenses/source/' + name, source)
+}
 for (const name of notices) {
   add('notices', 'Licenses/engine/' + name, join('.studio/notices', name))
 }
 for (const name of [
-  'preview.json',
+  'inventory.json',
   'assistant.json',
   'LGPL-3.0.txt',
   'GPL-3.0.txt',
@@ -118,7 +147,7 @@ for (const name of [...Object.keys(pkg.dependencies), 'scheduler']) {
 const manifest = { version: pkg.version, platform: 'win32-x64', files }
 writeFileSync(previous, JSON.stringify(manifest, null, 2))
 console.log(
-  'Local preview',
+  'Portable build',
   root,
   files.length + ' files',
   Math.round(files.reduce((sum, f) => sum + f.bytes, 0) / 1048576) + ' MiB',

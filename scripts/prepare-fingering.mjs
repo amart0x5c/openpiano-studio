@@ -1,11 +1,11 @@
-// Local preview build step. The installed app never fetches model files.
+// Finger placement works offline with the two models packaged at build time.
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const dir = '.studio/Components/Fingering'
 const revision = '2c1a7806f723f12de35c7f232e452c159e4b4783'
-const models = JSON.parse(readFileSync('licenses/preview.json', 'utf8')).fingering
+const models = JSON.parse(readFileSync('licenses/inventory.json', 'utf8')).fingering
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex')
 mkdirSync(dir, { recursive: true })
 for (const [file, expected] of Object.entries(models)) {

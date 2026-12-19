@@ -5,7 +5,7 @@ import { basename, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 const sha = (data) => createHash('sha256').update(data).digest('hex')
 const json = (path) => JSON.parse(readFileSync(path, 'utf8'))
-const review = json('licenses/preview.json')
+const review = json('licenses/inventory.json')
 
 function requireReview(reason) {
   throw new Error(
@@ -70,4 +70,4 @@ if (process.argv.includes('--engine')) {
   )
     requireReview('Model files changed')
 }
-console.log('License inventory matches local preview baseline.')
+console.log('License inventory matches the reviewed dependencies.')

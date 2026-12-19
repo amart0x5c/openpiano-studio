@@ -1,7 +1,10 @@
 {
   "name": "openpiano-studio",
   "productName": "OpenPiano Studio",
-  "version": "0.9.1",
+  "version": "1.0.0",
+  "description": "A portable piano practice app with offline sheet music recognition.",
+  "license": "AGPL-3.0-only",
+  "repository": "github:amart0x5c/openpiano-studio",
   "private": true,
   "type": "module",
   "main": "out/main/index.js",
