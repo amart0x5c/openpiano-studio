@@ -1,3 +1,4 @@
+import { UpdateBanner, useUpdates } from './ui/Updates'
 import { MidiInput } from './ui/Midi'
 import { ProviderSettings, WelcomeAI } from './ui/Providers'
 import type { Role } from '../../shared/providers'
@@ -58,6 +59,11 @@ function App({
   restored?: LastSession
   music: Piece
 }) {
+  const updates = useUpdates()
+  const [about, setAbout] = useState(false)
+  useEffect(() => {
+    window.studio.ready()
+  }, [])
   const [info, setInfo] = useState(initial)
   const [lang, setLang] = useState<Lang>(() =>
     localStorage.language === 'uk' || (!localStorage.language && initial.locale.startsWith('uk'))
@@ -144,6 +150,7 @@ function App({
     opener.current = null
     setModelsBack(undefined)
     setProviderRole(undefined)
+    setAbout(false)
     setSection(next)
     setFocus(false)
     setError('')
@@ -354,6 +361,16 @@ function App({
                 {importButton}
               </header>
             )}
+            {!focus && !modal && !modelsBack && !(section === 'settings' && about) && (
+              <UpdateBanner
+                t={t.update}
+                updates={updates}
+                show={() => {
+                  go('settings')
+                  setAbout(true)
+                }}
+              />
+            )}
             {error && !modal && (
               <div className="warn" role="alert">
                 {error}
@@ -408,6 +425,9 @@ function App({
               )}
               {section === 'settings' && (
                 <Settings
+                  updates={updates}
+                  about={about}
+                  setAbout={setAbout}
                   noteLang={noteLang}
                   openModels={openModels}
                   providerRole={providerRole}

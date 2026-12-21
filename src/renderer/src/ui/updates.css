@@ -1,0 +1,73 @@
+.update-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--ink);
+  background: var(--tint);
+  padding: 4px 12px;
+  font-size: 13px;
+  font-weight: 650;
+  border-bottom: 1px solid var(--line);
+}
+.update-banner svg {
+  width: 17px;
+  color: var(--purple);
+}
+.update-banner button {
+  color: var(--purple);
+  height: 30px;
+}
+.update-banner button:last-child {
+  padding: 0 7px;
+}
+.app-updates {
+  display: grid;
+  gap: 11px;
+  background: #f6f7fc;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 16px;
+  min-width: 0;
+}
+.app-updates summary {
+  color: var(--purple);
+  font-weight: 650;
+  cursor: pointer;
+}
+.app-updates details p {
+  margin-top: 8px;
+  white-space: pre-line;
+  max-height: 155px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.app-updates .setting {
+  border-top: 1px solid var(--line);
+  margin: 0;
+  padding-top: 12px;
+  min-height: 0;
+  gap: 16px;
+}
+.app-updates progress {
+  width: 100%;
+  accent-color: var(--purple);
+}
+.app-updates small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.update-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.update-actions button {
+  padding: 0 12px;
+  height: 36px;
+  gap: 6px;
+}
+.update-actions button:not(.primary) {
+  background: white;
+  border: 1px solid var(--line);
+}

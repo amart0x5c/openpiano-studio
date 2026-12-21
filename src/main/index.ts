@@ -1,10 +1,15 @@
+import { Updater } from './update/service'
+import { prepareWorkspace, finishWorkspace } from './update/workspace'
+import { startHelper } from './update/launch'
+import { accept, cleanup } from './update/transaction'
+import { updatesDir, safePath } from './update/files'
 import { ModelStore } from './models'
 import { Assistant } from './assistant'
 import { ProviderKeyFiles } from './providerKeys'
 import { Providers } from './providers'
 import { app, BrowserWindow, ipcMain, dialog, shell, session, safeStorage } from 'electron'
-import { mkdirSync, readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Library } from './storage'
 import { Recognizer } from './recognition'
@@ -32,7 +37,8 @@ app.setPath('crashDumps', folder('Logs/Crashes'))
 app.setAppLogsPath(folder('Logs'))
 app.commandLine.appendSwitch('disable-background-networking')
 app.commandLine.appendSwitch('disable-component-update')
-const library = new Library(root)
+const portable = app.isPackaged && !smoke
+let library: Library
 const engine = new Recognizer(base, !app.isPackaged)
 const devURL = !app.isPackaged && process.env.ELECTRON_RENDERER_URL
 
@@ -67,6 +73,58 @@ function info(): StudioInfo {
 }
 
 app.whenReady().then(async () => {
+  if (portable && !app.requestSingleInstanceLock()) {
+    app.quit()
+    return
+  }
+  let trial = false
+  try {
+    const pointer = join(root, 'workspace.json')
+    const workspace = existsSync(pointer)
+      ? resolve(root, JSON.parse(readFileSync(pointer, 'utf8')).path)
+      : join(root, 'Data')
+    if (portable && existsSync(join(root, 'Updates'))) {
+      const dir = updatesDir(root, workspace)
+      const pending = safePath(dir, 'pending.json')
+      if (existsSync(pending)) {
+        const record = JSON.parse(readFileSync(pending, 'utf8'))
+        let owner = false
+        try {
+          process.kill(record.owner, 0)
+          owner = true
+        } catch {
+          /* interrupted install */
+        }
+        trial =
+          owner && process.argv.includes('--update-trial') && record.target === app.getVersion()
+        if (!trial) {
+          if (!owner) await startHelper(base, workspace, app.getVersion())
+          app.quit()
+          return
+        }
+      } else {
+        if (existsSync(safePath(dir, 'accepted.json'))) finishWorkspace(workspace, true)
+        await cleanup(base, workspace).catch(() => {})
+        try {
+          rmSync(safePath(dir, 'helper'), { recursive: true, force: true })
+        } catch {
+          /* A previous helper may still be exiting. */
+        }
+      }
+    }
+    prepareWorkspace(workspace, trial)
+    library = new Library(root)
+  } catch {
+    if (!trial)
+      dialog.showErrorBox(
+        'OpenPiano Studio',
+        app.getLocale().startsWith('uk')
+          ? 'Не вдалося відкрити робочу папку. Перевірте доступ до неї та версію програми.'
+          : 'Cannot open the workspace. Check folder access and make sure the app is up to date.',
+      )
+    app.quit()
+    return
+  }
   app.setAppUserModelId('OpenPiano.Studio')
   const win = new BrowserWindow({
     icon: join(app.getAppPath(), app.isPackaged ? 'studio.ico' : 'src/main/studio.ico'),
@@ -154,6 +212,22 @@ app.whenReady().then(async () => {
     assistant.close()
   })
   win.webContents.on('render-process-gone', () => assistant.close())
+  const updater = new Updater(
+    root,
+    app.getVersion(),
+    () => library.directory,
+    (state) => {
+      if (!win.isDestroyed()) win.webContents.send('update:status', state)
+    },
+    () => win.close(),
+    portable,
+  )
+  ipcMain.handle('update', (_, action) => updater.action(action))
+  ipcMain.once('studio:ready', () => {
+    if (trial) accept(base, library.directory)
+    if (portable && updater.state.automatic && updater.state.phase === 'idle')
+      void updater.action('check')
+  })
   ipcMain.handle('studio:info', info)
   ipcMain.handle('library:journal', () => library.journal())
   ipcMain.handle('library:favorite', (_, id, enabled) => library.favorite(id, enabled))

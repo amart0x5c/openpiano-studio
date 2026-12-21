@@ -3,6 +3,15 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { Studio } from '../shared/studio'
 
 const studio: Studio = {
+  update: (action) => ipcRenderer.invoke('update', action),
+  ready: () => ipcRenderer.send('studio:ready'),
+  onUpdate: (listener) => {
+    const fn = (_: unknown, state: import('../shared/update').UpdateStatus) => listener(state)
+    ipcRenderer.on('update:status', fn)
+    return () => {
+      ipcRenderer.off('update:status', fn)
+    }
+  },
   provider: (action, route, key, remember) =>
     ipcRenderer.invoke('ai:provider', action, route, key, remember),
   aiPreference: (key, enabled) => ipcRenderer.invoke('ai:preference', key, enabled),

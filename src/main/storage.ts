@@ -1,3 +1,4 @@
+import { prepareWorkspace } from './update/workspace'
 import { mkdirSync, readFileSync, existsSync } from 'node:fs'
 import { readFile, writeFile, readdir, mkdir, rename, lstat, rm } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
@@ -30,6 +31,7 @@ export class Library {
 
   async use(folder: string) {
     if (!isAbsolute(folder)) throw new Error('Expected an absolute path')
+    prepareWorkspace(folder)
     await mkdir(join(folder, 'Library'), { recursive: true })
     const tmp = this.pointer + '.new'
     const path = resolve(folder) === resolve(this.root, 'Data') ? 'Data' : folder

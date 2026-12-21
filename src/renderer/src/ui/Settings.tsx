@@ -1,3 +1,4 @@
+import { UpdatePanel, type UpdateControl } from './Updates'
 import { Mark } from './Mark'
 import { MidiSettings } from './Midi'
 import { ProviderEditor } from './Providers'
@@ -82,6 +83,9 @@ export function loadPreferences(): Preferences {
 }
 export type Configure = (changes: Partial<Preferences>) => void
 type Props = {
+  updates: UpdateControl
+  about: boolean
+  setAbout: (active: boolean) => void
   noteLang: Lang
   providerRole?: Role
   openModels: (backLabel: string) => void
@@ -105,6 +109,9 @@ const sections = [
 ] as const
 
 export function Settings({
+  updates,
+  about,
+  setAbout,
   noteLang,
   openModels,
   providerRole,
@@ -116,9 +123,14 @@ export function Settings({
   changeWorkspace,
   onError,
 }: Props) {
-  const [section, pick] = useState<(typeof sections)[number][0]>(
+  const [selected, select] = useState<(typeof sections)[number][0]>(
     providerRole ? 'assistant' : 'general',
   )
+  const section = about ? 'about' : selected
+  function pick(key: typeof selected) {
+    setAbout(key === 'about')
+    select(key)
+  }
   const [saved, setSaved] = useState(
     () => localStorage.getItem('instruction') || defaultInstruction,
   )
@@ -380,6 +392,7 @@ export function Settings({
                   </p>
                 </div>
               </div>
+              <UpdatePanel t={t.update} updates={updates} />
               <p>{t.aboutText}</p>
               <div className="about-authors">
                 {t.developers}

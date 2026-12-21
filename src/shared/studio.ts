@@ -63,6 +63,9 @@ export type FingeringKey = [
 ]
 
 export interface Studio {
+  update(action: import('./update').UpdateAction): Promise<import('./update').UpdateStatus>
+  onUpdate(listener: (status: import('./update').UpdateStatus) => void): () => void
+  ready(): void
   printedFingering(id: string, action?: PrintedAction): Promise<PrintedFingering>
   fingering(keys: FingeringKey[]): Promise<number[]>
   provider(

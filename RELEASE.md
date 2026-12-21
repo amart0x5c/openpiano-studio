@@ -1,11 +1,9 @@
-## OpenPiano Studio 1.0.0 for Windows x64
+## OpenPiano Studio 1.1.0 for Windows x64
 
-Download **OpenPianoStudio-1.0.0-win-x64.zip**, extract the entire folder to a writable location and run **OpenPianoStudio.exe**. The source archives are for developers.
+- Check for updates in **Settings → About**. You can also turn off startup checks there.
+- Dismiss a notification once to hide it for that version. The next release can notify you again.
+- Go straight to the latest release, even if you skipped a few. Review the download size and choose when to download and restart. The app reuses unchanged files and keeps your models and library.
 
-Start with *First Light* or import a PDF, images or MusicXML. Follow the score, switch to falling notes, slow down a difficult bar or practise it with either hand. Use MIDI, a microphone, the on-screen piano or your computer keyboard.
+**Installing for the first time?** Download **OpenPianoStudio-1.1.0-win-x64.zip**, extract the whole folder and run **OpenPianoStudio.exe**. No separate runtime is required.
 
-Recognition, playback and practice work offline. The app includes the recognition engine, piano sound, fingering and microphone models. Large AI assistant models are optional downloads. No separate Python, Node.js or AI server installation is required for the built-in features.
-
-Check important passages against the original score. Recognition, suggested fingering and acoustic note detection can make mistakes.
-
-The portable folder holds your data by default. Keep a copy of it before changing versions. The SHA-256 checksum of the application ZIP is in **SHA256SUMS.txt**.
+**Coming from 1.0.0?** This first upgrade is manual. Close the app, extract the ZIP into a new folder and copy your Data, Runtime, Models and workspace.json there if present. Keep the previous installation until you verify your library. The small JSON file is for the updater.

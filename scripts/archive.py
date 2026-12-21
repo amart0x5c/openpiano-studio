@@ -2,6 +2,7 @@
 
 from hashlib import sha256
 import json
+import subprocess
 import sys
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -43,6 +44,7 @@ with ZipFile(pending) as archive:
         raise ValueError("Invalid portable archive")
 
 pending.replace(target)
+subprocess.run([sys.executable, "-B", "scripts/update-index.py", str(target)], check=True)
 with target.open("rb") as stream:
     from hashlib import file_digest
     digest = file_digest(stream, "sha256").hexdigest()

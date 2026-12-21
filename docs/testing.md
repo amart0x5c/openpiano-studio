@@ -23,3 +23,9 @@ Check both languages, narrow windows, AI disabled, optional provider failures an
 On Windows x64 with Electron 45.8.2, Node.js 26.14.0 and Python 3.11.9, all 96 unit tests passed. A second local checkout rebuilt the worker and app from the pinned packages and cached component files. The staged build and a fresh extraction of the ZIP both imported the demo PNG and its generated PDF as one piece, reporting 192 notes and 192 links to the original pages. These counts do not establish pitch or timing accuracy.
 
 The extracted app passed desktop checks for hands, practice, exercises, microphone input, printed fingering, selections and score views. Additional tests covered AI settings, the assistant interface, provider errors, saved keys and MIDI events. The device checks used simulated input. They do not establish performance on a physical piano or the quality of model answers.
+
+## 1.1 update checks
+
+On Windows x64, 101 automated tests passed. A local version-only 1.1.1 ZIP was generated from the staged 1.1.0 build. The packaged app used simulated GitHub responses backed by actual ZIP ranges. It fetched two changed entries (27,366 compressed bytes, excluding metadata), restarted into 1.1.1 and kept the external practice journal, workspace pointer and test model file unchanged. No migration backup was created. The dismissed banner stayed hidden after restart and manual checking.
+
+A delayed request and a simulated outage allowed library navigation and playback. A live metadata check against the earlier public release also passed. The local test does not verify a published 1.1.1 upgrade or replacement of a running Electron runtime. Test these separately when releasing. The automated suite covers skipped versions, invalid ranges and hashes, rollback and ordered schema changes.
