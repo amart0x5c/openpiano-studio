@@ -126,20 +126,8 @@ try {
     staff: 1,
   }
   await w.evaluate((item) => window.studio.exercise(item, false), previousExercise)
-  async function checkDisabled(selector) {
-    const button = find(selector)
-    assert.ok(await button.isVisible(), selector)
-    assert.ok(await button.isDisabled(), selector)
-    assert.ok(await button.getAttribute('title'), selector)
-    await button.evaluate((el) => el.click())
-  }
   assert.ok(await find('[data-mode=train]').isEnabled())
-  await checkDisabled('[data-mode=perform]')
-  assert.equal(await find('[data-mode=perform] small').count(), 0)
-  assert.match(
-    await find('[data-mode=perform]').getAttribute('title'),
-    /в одній із наступних версій/,
-  )
+  assert.ok(await find('[data-mode=perform]').isEnabled())
   assert.equal(await find('.assistant-toggle').count(), 0)
   assert.equal(await find('[data-nav=exercises]').isEnabled(), true)
   assert.equal(await find('[data-nav=session]').getAttribute('aria-pressed'), 'true')
@@ -147,6 +135,8 @@ try {
   await find('[data-mode=study]').focus()
   await w.keyboard.press('Tab')
   assert.ok(await find('[data-mode=train]').evaluate((el) => el === document.activeElement))
+  await w.keyboard.press('Tab')
+  assert.ok(await find('[data-mode=perform]').evaluate((el) => el === document.activeElement))
   await w.keyboard.press('Tab')
   assert.ok(await find('header .primary').evaluate((el) => el === document.activeElement))
   const at = async () => Number(await find('.track input').inputValue())
@@ -296,8 +286,7 @@ try {
   )
   await capture('about-en')
   await nav('session')
-  await checkDisabled('[data-mode=perform]')
-  assert.match(await find('[data-mode=perform]').getAttribute('title'), /in a future update/)
+  assert.equal(await find('[data-mode=perform]').getAttribute('title'), 'Perform')
   assert.equal(await find('[data-nav=exercises]').getAttribute('title'), 'Exercises')
   await nav('settings')
   await find('section .setting select').first().selectOption('uk')

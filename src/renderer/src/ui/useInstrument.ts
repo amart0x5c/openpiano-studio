@@ -24,9 +24,16 @@ export function useInstrument(enabled: boolean, computer: boolean, onPitch: Atta
   const press = useCallback(
     (id: string, pitch: number) => {
       if (!enabled || voices.has(id)) return
-      voices.set(id, { pitch, stop: liveNote(pitch, 96) })
+      const releaseKey = latest.current(pitch)
+      const silence = liveNote(pitch, 96)
+      voices.set(id, {
+        pitch,
+        stop: () => {
+          releaseKey?.()
+          silence()
+        },
+      })
       setDown([...voices.values()].map((v) => v.pitch))
-      latest.current(pitch)
     },
     [voices, enabled],
   )

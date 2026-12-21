@@ -27,8 +27,18 @@ Settings → Artificial intelligence controls AI globally and lets you choose se
 
 The Windows workflow uses the MIT-licensed [checkout](https://github.com/actions/checkout), [setup-node](https://github.com/actions/setup-node) and [setup-python](https://github.com/actions/setup-python) actions. Exact revisions are pinned in the [workflow](../.github/workflows/windows.yml). They run on the builder only.
 
-## Future practice tools
+## Perform
 
-Performance is currently disabled. The intended mode plays through a whole piece without waiting for corrections. The score and falling notes both follow the clock. Optional hints stay off during an assessment. After the last bar, show missed, extra and mistimed notes and let the player turn a difficult passage into an exercise. Keep this distinct from guided practice.
+Choose the score or falling notes and set a comfortable speed. Press Play and start after four clicks. Play both staves in written order, once through. The score and falling notes keep moving even when you miss a note. Automatic accompaniment, fingering, suggested keys and live corrections stay off. You can change views or pause. Restart clears the take. Tempo, seeking and loops stay locked during a take to keep timing comparable.
+
+[Performance scoring](../src/renderer/src/music/performance.ts) compares key presses after the last bar. It counts a shared pitch once, respects ties and keeps repeated pitches in order. A press within 150 ms counts as on time, matching timed practice. A matching pitch up to 350 ms away is marked early or late. Beyond this window an unmatched press counts as extra and an unmatched target as missed.
+
+For MIDI, computer and on-screen keyboards, the report also compares how long you held each key with the expected duration. A note must pass both timing and duration checks to count as correct. Both issues can appear for one note. A microphone detects attacks but cannot reliably distinguish a lifted finger from a fading or sustained sound, so acoustic notes skip duration scoring. Dynamics and pedal technique are not graded.
+
+Expected duration accounts for speed, ties and fermatas. If both staves start the same pitch together, hold it for the longer of the two notes. The sustain pedal extends audio only. Shorter detached notes are accepted for staccato and staccatissimo. Pauses do not add time and holds end at the piece boundary. The initial tolerance is 20% of the expected duration, normally between 100 and 250 ms, capped at 45% for very short notes. This allows natural variation while rejecting a tap on a long note. A 500 ms note accepts 400–600 ms. A 2 s note accepts 1.75–2.25 s.
+
+Choose **Save exercise** beside a difficult bar. Open it in **Exercises** to practise both hands at the original tempo with the player waiting for each key. The report stays available until a restart, a new attempt or a mode change. Saved exercises persist separately.
+
+## Microphone improvements under consideration
 
 Possible follow-ups include instrument-specific microphone calibration and better detection of repeated attacks. Evaluate these on chords, sustained notes and quiet passages. A previous extra check for uncertain notes increased false detections in playing tests and was removed.

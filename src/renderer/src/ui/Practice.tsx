@@ -176,36 +176,46 @@ type StatusProps = {
   instrument: ReturnType<typeof useInstrument>
   settings: Options
   playing: boolean
+  performing: boolean
 }
-export function PracticeStatus({ t, lang, settings, playing, practice, instrument }: StatusProps) {
+export function PracticeStatus({
+  t,
+  lang,
+  settings,
+  playing,
+  practice,
+  instrument,
+  performing,
+}: StatusProps) {
   const { feedback, upcoming } = practice
   const { result, countdown, done, matched, wrong, missed, round } = feedback
   const a = t.coach
-  const pitches = upcoming?.notes
-    .filter((n) => !matched.includes(n.midi))
-    .map((n) => label(n, lang) + n.octave)
-    .join(' + ')
-  const text = done
-    ? a.done
-    : !playing
-      ? a.start
-      : countdown
-        ? a.ready + ' · ' + countdown
-        : wrong !== undefined
-          ? settings.timed
-            ? a.extra
-            : a.retry
-          : missed
-            ? a.missing
-            : settings.hints && pitches
-              ? (settings.timed ? a.next : a.play) + ' ' + pitches
-              : settings.timed
-                ? a.timed
-                : a.wait
+  function status() {
+    if (done) return a.done
+    if (playing && countdown) return a.ready + ' · ' + countdown
+    if (performing) {
+      if (playing) return t.recital.running
+      return practice.inProgress ? t.recital.paused : t.recital.start
+    }
+    if (!playing) return a.start
+    if (wrong !== undefined) return settings.timed ? a.extra : a.retry
+    if (missed) return a.missing
+    if (settings.hints && upcoming) {
+      const pitches = upcoming.notes
+        .filter((n) => !matched.includes(n.midi))
+        .map((n) => label(n, lang) + n.octave)
+        .join(' + ')
+      if (pitches) return (settings.timed ? a.next : a.play) + ' ' + pitches
+    }
+    return settings.timed ? a.timed : a.wait
+  }
+  const text = status()
   return (
     <div className="practice-status" data-done={done} data-count={countdown}>
       <strong
-        className={playing && (wrong !== undefined || missed) ? 'practice-error' : ''}
+        className={
+          !performing && playing && (wrong !== undefined || missed) ? 'practice-error' : ''
+        }
         title={text}
       >
         {text}
@@ -233,30 +243,32 @@ export function PracticeStatus({ t, lang, settings, playing, practice, instrumen
           </button>
         </div>
       )}
-      <div className="practice-tally">
-        {round > 1 && (
-          <span>
-            {a.round} {round}
+      {!performing && (
+        <div className="practice-tally">
+          {round > 1 && (
+            <span>
+              {a.round} {round}
+            </span>
+          )}
+          <span title={a.correct}>
+            <Check />
+            <span>{a.correct}</span>
+            <b data-stat="correct">{result.correct}</b>
           </span>
-        )}
-        <span title={a.correct}>
-          <Check />
-          <span>{a.correct}</span>
-          <b data-stat="correct">{result.correct}</b>
-        </span>
-        <span title={a.errors}>
-          <X />
-          <span>{a.errors}</span>
-          <b data-stat="wrong">{result.wrong}</b>
-        </span>
-        {settings.timed && (
-          <span title={a.skipped}>
-            <CircleDashed />
-            <span>{a.skipped}</span>
-            <b data-stat="missed">{result.missed}</b>
+          <span title={a.errors}>
+            <X />
+            <span>{a.errors}</span>
+            <b data-stat="wrong">{result.wrong}</b>
           </span>
-        )}
-      </div>
+          {settings.timed && (
+            <span title={a.skipped}>
+              <CircleDashed />
+              <span>{a.skipped}</span>
+              <b data-stat="missed">{result.missed}</b>
+            </span>
+          )}
+        </div>
+      )}
     </div>
   )
 }

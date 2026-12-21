@@ -14,6 +14,7 @@ import { label, type Lang, type Strings } from '../i18n'
 
 export type View = 'score' | 'source' | 'both' | 'falling'
 type Props = {
+  performing: boolean
   roll?: ReactNode
   bpm: number
   chat: boolean
@@ -99,6 +100,7 @@ function packLabels(el: HTMLElement) {
 type Hit = { n: Note; x: number; y: number; labelY: number }
 type Register = (paper: HTMLElement, hits: Hit[], symbols: Marking[]) => () => void
 type SurfaceProps = {
+  performing?: boolean
   register: Register
   notes: Note[]
   score: Score
@@ -114,6 +116,7 @@ type SurfaceProps = {
   t: Strings
 }
 const Surface = memo(function Surface({
+  performing,
   register,
   notes,
   markup,
@@ -218,7 +221,7 @@ const Surface = memo(function Surface({
     return Array.from(groups.values())
   }, [hits])
   return (
-    <div className="paper" ref={paper}>
+    <div className="paper" ref={paper} inert={performing}>
       {image ? (
         <img
           draggable="false"
@@ -492,6 +495,7 @@ function Panel({
     }
   }, [active, selected, drawings])
   function start(e: PointerEvent<HTMLDivElement>) {
+    if (p.performing && e.button !== 2) return
     const el = e.currentTarget
     const box = el.getBoundingClientRect()
     const x = e.clientX - box.left - el.clientLeft,
@@ -664,6 +668,7 @@ function Panel({
                   score={score}
                   meta={drawings[i].meta}
                   onSign={onSign}
+                  performing={p.performing}
                   markup={markup}
                   notes={page.notes}
                   names={p.names}
@@ -710,7 +715,7 @@ export function ScoreView(p: Props & { lang: Lang }) {
       p.onPick(notes, extend, signs)
     },
   }
-  useEffect(clear, [p.view, p.score, p.t, p.lang])
+  useEffect(clear, [p.view, p.score, p.t, p.lang, p.performing])
   useEffect(() => {
     function escape(e: KeyboardEvent) {
       if (e.key === 'Escape') clear()

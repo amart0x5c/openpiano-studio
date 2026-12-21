@@ -13,6 +13,19 @@ const levels: Record<string, number> = {
   ffff: 1.8,
 }
 
+// The finger lifts before any additional sound sustained by the pedal.
+export function keyEnd(e: Attack) {
+  const marks = e.note.marks ?? []
+  const ratio = e.note.tieStart
+    ? 1
+    : marks.includes('staccatissimo')
+      ? 0.24
+      : marks.includes('staccato')
+        ? 0.46
+        : 1
+  return e.at + e.length * ratio
+}
+
 // A piano score usually shares dynamics and the sustain pedal across both staves.
 // A fermata delays the following beat once, even if printed on both staves.
 export function expression(score: Score) {
@@ -53,14 +66,7 @@ export function expression(score: Score) {
   function sound(e: Attack, span: Span) {
     const marks = e.note.marks ?? []
     const strength = marks.includes('strong-accent') ? 1.55 : marks.includes('accent') ? 1.33 : 1
-    const ratio = e.note.tieStart
-      ? 1
-      : marks.includes('staccatissimo')
-        ? 0.24
-        : marks.includes('staccato')
-          ? 0.46
-          : 1
-    let until = e.at + e.length * ratio
+    let until = keyEnd(e)
     const down = pedal.findLast((d) => d.at <= until)
     if (down && !['stop', 'discontinue'].includes(down.value)) {
       const up = pedal.find(

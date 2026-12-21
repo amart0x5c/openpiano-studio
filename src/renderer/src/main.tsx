@@ -48,7 +48,6 @@ const destinations = [
 ] as const
 type Section = (typeof destinations)[number][0]
 export type Mode = 'study' | 'train' | 'perform'
-const unavailable = new Set<Section | Mode>(['perform'])
 
 function App({
   initial,
@@ -83,7 +82,10 @@ function App({
   const [mode, setMode] = useState<Mode>('study')
   const [pieceId, setPieceId] = useState(restored?.id ?? 'demo')
   const [exercise, setExercise] = useState<Exercise>()
-  const [journal, setJournal] = useState<Journal>({ exercises: [], playback: {} })
+  const [journal, setJournal] = useState<Journal>({
+    exercises: [],
+    playback: {},
+  })
   const [modal, show] = useState<DialogKind>(localStorage.ready ? null : 'welcome')
   const dialog = useRef<HTMLDialogElement>(null)
   const [entries, setEntries] = useState<Entry[]>([])
@@ -116,13 +118,6 @@ function App({
   function reportError() {
     setError(t.error)
   }
-  function navigationProps(id: Section | Mode) {
-    const disabled = unavailable.has(id)
-    return {
-      disabled,
-      title: disabled && id === 'perform' ? t.performHint : t[id],
-    }
-  }
   function openModels(backLabel: string) {
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     setModelsBack(backLabel)
@@ -146,7 +141,6 @@ function App({
   }, [modelsBack])
 
   function go(next: Section) {
-    if (unavailable.has(next)) return
     opener.current = null
     setModelsBack(undefined)
     setProviderRole(undefined)
@@ -316,7 +310,7 @@ function App({
                   data-nav={id}
                   aria-pressed={section === id}
                   aria-label={t[id]}
-                  {...navigationProps(id)}
+                  title={t[id]}
                   onClick={() => go(id)}
                 >
                   <Icon />
@@ -347,7 +341,7 @@ function App({
                         key={id}
                         data-mode={id}
                         aria-pressed={mode === id}
-                        {...navigationProps(id)}
+                        title={t[id]}
                         onClick={() => setMode(id)}
                       >
                         {t[id]}
@@ -384,7 +378,16 @@ function App({
                 key={current}
                 restored={current === 0 ? restored : undefined}
                 title={displayTitle}
-                {...{ piece, pieceId, t, prefs, configure, focus, mode, exercise }}
+                {...{
+                  piece,
+                  pieceId,
+                  t,
+                  prefs,
+                  configure,
+                  focus,
+                  mode,
+                  exercise,
+                }}
                 onPractice={() => setMode('train')}
                 exercises={journal.exercises}
                 saveExercise={saveExercise}

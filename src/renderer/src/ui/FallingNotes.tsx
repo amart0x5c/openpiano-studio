@@ -24,7 +24,7 @@ type Props = {
   range: Span | null
   staff: number
   pick: (notes: Note[], extend: boolean) => void
-  move: (beat: number) => void
+  move?: (beat: number) => void
   setZoom: (value: number) => void
 }
 
@@ -97,7 +97,7 @@ export function FallingNotes({
       if (!e.deltaY) return
       e.preventDefault()
       if (e.ctrlKey) setZoom(Math.min(220, Math.max(60, zoom - 10 * Math.sign(e.deltaY))))
-      else move(Math.max(0, Math.min(score.duration - 0.0001, beat + e.deltaY / unit)))
+      else move?.(Math.max(0, Math.min(score.duration - 0.0001, beat + e.deltaY / unit)))
     }
     el.addEventListener('wheel', wheel, { passive: false })
     return () => el.removeEventListener('wheel', wheel)
@@ -240,7 +240,7 @@ export function FallingNotes({
           ref={canvas}
           aria-label={t.falling}
           onPointerDown={(e) => {
-            if (e.button !== 0) return
+            if (!move || e.button !== 0) return
             e.currentTarget.setPointerCapture(e.pointerId)
             drag.current = { ...point(e), blocks: blocks.current }
           }}
@@ -253,7 +253,13 @@ export function FallingNotes({
         {box && (
           <div
             className="marquee"
-            style={{ position: 'absolute', left: box.x, top: box.y, width: box.w, height: box.h }}
+            style={{
+              position: 'absolute',
+              left: box.x,
+              top: box.y,
+              width: box.w,
+              height: box.h,
+            }}
           />
         )}
       </div>

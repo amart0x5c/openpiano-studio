@@ -11,7 +11,7 @@ export const silent: MidiFrame = {
   pedal: false,
   velocity: 0,
 }
-type Voice = { down: boolean; release?: () => void }
+type Voice = { down: boolean; release?: () => void; keyUp?: () => void }
 export class MidiPerformance {
   private voices = new Map<number, Voice>()
   private pedal = new Set<number>()
@@ -19,10 +19,21 @@ export class MidiPerformance {
   constructor(
     private play: (pitch: number, velocity: number) => (() => void) | undefined,
     private draw: (frame: MidiFrame) => void,
+    private keyDown?: (pitch: number) => () => void,
   ) {}
 
+  // Note-off ends the physical hold even while the damper pedal sustains audio.
+  private lift(voice: Voice) {
+    if (!voice.down) return
+    voice.down = false
+    voice.keyUp?.()
+    voice.keyUp = undefined
+  }
   private stop(id: number) {
-    this.voices.get(id)?.release?.()
+    const voice = this.voices.get(id)
+    if (!voice) return
+    this.lift(voice)
+    voice.release?.()
     this.voices.delete(id)
   }
   reset() {
@@ -44,18 +55,22 @@ export class MidiPerformance {
     if (command === 0x90 && value > 0) {
       this.stop(id)
       this.velocity = value
-      this.voices.set(id, { down: true, release: this.play(pitch, value) })
+      this.voices.set(id, {
+        down: true,
+        keyUp: this.keyDown?.(pitch),
+        release: this.play(pitch, value),
+      })
     } else if (command === 0x80 || command === 0x90) {
       const voice = this.voices.get(id)
       if (!voice) return
-      voice.down = false
+      this.lift(voice)
       if (!this.pedal.has(channel)) this.stop(id)
     } else if (command === 0xb0 && [64, 120, 121, 123].includes(pitch)) {
       if (pitch === 64 && value >= 64) this.pedal.add(channel)
       else if (pitch !== 123) this.pedal.delete(channel)
       for (const [key, voice] of this.voices) {
         if (key >> 7 !== channel) continue
-        if (pitch === 123) voice.down = false
+        if (pitch === 123) this.lift(voice)
         if (pitch === 120 || (!voice.down && !this.pedal.has(channel))) this.stop(key)
       }
     } else return

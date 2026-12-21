@@ -3,6 +3,7 @@ import { HandControls } from '../hands/HandControls'
 import { Hands } from '../hands/Hands'
 import { useFingering } from '../hands/useFingering'
 import { usePrinted } from '../hands/usePrinted'
+import { PerformanceReport } from './PerformanceReport'
 import { usePractice } from './usePractice'
 import { defaults, PracticeBar, PracticeStatus } from './Practice'
 import { useInstrument } from './useInstrument'
@@ -105,7 +106,7 @@ export function Player({
   const [guide, setGuide] = useState<Sign>()
   const review = useReview(piece, pieceId, t, paused)
   const { chatEnabled } = useProviders()
-  const showAI = chatEnabled || review.available
+  const showAI = mode !== 'perform' && (chatEnabled || review.available)
   useEffect(() => {
     if (!showAI) onChat(false)
   }, [showAI])
@@ -119,6 +120,8 @@ export function Player({
   }, [review.corrected, demo])
   const training = mode === 'train'
   const performing = mode === 'perform'
+  const interactive = training || performing
+  const whole = useMemo(() => ({ start: 0, end: score.duration }), [score])
   const { labels: show, keys, volume, metronome: click } = prefs
   const [first, setFirst] = useState(exercise?.first ?? 1)
   const [last, setLast] = useState(exercise?.last ?? score.bars.length)
@@ -127,9 +130,11 @@ export function Player({
     ...defaults,
     timed: exercise?.timed ?? defaults.timed,
   })
-  const [{ notes: selected, signs }, setSelection] = useState<{ notes: Note[]; signs: Sign[] }>(
-    () =>
-      exercise?.ids ? exerciseSelection(score, exercise.ids, t) : { notes: idle, signs: noSigns },
+  const [{ notes: selected, signs }, setSelection] = useState<{
+    notes: Note[]
+    signs: Sign[]
+  }>(() =>
+    exercise?.ids ? exerciseSelection(score, exercise.ids, t) : { notes: idle, signs: noSigns },
   )
   const restSigns = useMemo(() => signs.filter((s) => s.rest), [signs])
   const rests = useMemo(() => restSigns.map((s) => s.rest!), [restSigns])
@@ -210,7 +215,7 @@ export function Player({
     return a && b ? { start: a.start, end: b.start + b.length } : null
   }, [first, last, score])
   const range = performing
-    ? null
+    ? whole
     : training
       ? selected.length
         ? span
@@ -274,14 +279,15 @@ export function Player({
     listening,
     score,
     notes,
-    range: training ? range : null,
+    range: interactive ? range : null,
+    performing,
     backing,
-    running: training && playing && !paused,
-    timed: settings.timed,
+    running: interactive && playing && !paused,
+    timed: performing || settings.timed,
     click: click && !freePulse,
     loop,
     accelerate: settings.accelerate,
-    countIn: settings.countIn,
+    countIn: performing || settings.countIn,
     bpm: playbackBpm,
     beat,
     seek,
@@ -294,7 +300,9 @@ export function Player({
       finished.current = true
     },
   })
-  const instrument = useInstrument(!paused, training && prefs.computerKeys, practice.press)
+  const instrument = useInstrument(!paused, interactive && prefs.computerKeys, practice.press)
+  const lockedTempo = performing && (playing || practice.inProgress)
+  const results = useRef<HTMLDialogElement>(null)
   const layout = useMemo(
     () =>
       keyLayout(
@@ -327,7 +335,7 @@ export function Player({
   function freeze() {
     setPlaying(false)
     setPositioned(true)
-    if (training) return
+    if (interactive) return
     const point = cursor.pause(pos.current)
     if (point) seek(Math.max(range?.start ?? 0, point.at))
   }
@@ -348,7 +356,7 @@ export function Player({
   }
   function restart() {
     const begin = range?.start ?? 0
-    if (training) {
+    if (interactive) {
       move(begin)
       return
     }
@@ -370,6 +378,7 @@ export function Player({
     setPositioned(true)
   }
   function pick(items: Note[], extend = false, pickedSigns: Sign[] = noSigns) {
+    if (performing) return
     cancelPreview()
     if (training) {
       setPlaying(false)
@@ -416,7 +425,11 @@ export function Player({
       freeze()
       return
     }
-    if (!playable || (training && midi.mic.enabled && !listening)) return
+    if (!playable || (interactive && midi.mic.enabled && !listening)) return
+    if (performing && !practice.inProgress) {
+      practice.reset()
+      seek(0)
+    }
     if (!range && hasSelection) clearSelection()
     const begin = range?.start ?? 0
     if (
@@ -431,9 +444,9 @@ export function Player({
   // Do not count misses after the microphone stops or disconnects.
   const wasListening = useRef(listening)
   useEffect(() => {
-    if (wasListening.current && !listening && training && playing) freeze()
+    if (wasListening.current && !listening && interactive && playing) freeze()
     wasListening.current = listening
-  }, [listening, training, playing])
+  }, [listening, interactive, playing])
   const lastMode = useRef(mode)
   useEffect(() => {
     if (lastMode.current === mode) return
@@ -452,6 +465,9 @@ export function Player({
       if (beat > 0 && beat < score.duration) seek(beat)
     }
     if (performing) {
+      seek(0)
+      setGuide(undefined)
+      if (view === 'source' || view === 'both') setView('score')
       clearSelection()
       setPositioned(true)
     }
@@ -461,7 +477,7 @@ export function Player({
   }, [paused])
 
   useEffect(() => {
-    if (!playing || paused || training) return
+    if (!playing || paused || interactive) return
     if (range && (pos.current >= range.end || pos.current < range.start)) seek(range.start)
     return perform(
       {
@@ -483,7 +499,7 @@ export function Player({
         finished.current = true
       },
     )
-  }, [playing, paused, score, notes, loop, range, cursor, training])
+  }, [playing, paused, score, notes, loop, range, cursor, interactive])
   const lastBar = useRef(now.number)
   lastBar.current = now.number
   useEffect(() => {
@@ -508,7 +524,7 @@ export function Player({
       if (
         e.target instanceof HTMLTextAreaElement ||
         (e.target instanceof HTMLElement &&
-          e.target.closest('.assistant, .hand-menu, .metronome-menu'))
+          e.target.closest('dialog, .assistant, .hand-menu, .metronome-menu'))
       )
         return
       if (paused || e.altKey || e.metaKey || e.ctrlKey || e.target instanceof HTMLSelectElement)
@@ -519,7 +535,7 @@ export function Player({
         e.preventDefault()
         if (!e.repeat) start()
       }
-      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      if (!performing && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
         if (e.target instanceof HTMLInputElement && !e.target.closest('.track')) return
         e.preventDefault()
         const event = e.key === 'ArrowLeft' ? prev : next
@@ -568,7 +584,7 @@ export function Player({
     side,
     printed.active ? printed.matches : undefined,
   )
-  const fingers = prefs.noteFingers ? status.fingers : undefined
+  const fingers = hints && prefs.noteFingers ? status.fingers : undefined
   const showOriginal = hints && printed.visible
   const scoreFingers = useMemo(() => {
     const marks = new Map<string, Sign>()
@@ -630,7 +646,7 @@ export function Player({
           />
         )
       }
-      active={suggested}
+      active={performing ? idle : suggested}
       guideKey={guideKey}
       lang={lang}
       instrument={instrument}
@@ -658,7 +674,7 @@ export function Player({
               ['falling', ListMusic],
             ] as const
           )
-            .filter(([id]) => hasImages || id === 'score' || id === 'falling')
+            .filter(([id]) => (hasImages && !performing) || id === 'score' || id === 'falling')
             .map(([id, Icon]) => (
               <button
                 key={id}
@@ -782,9 +798,9 @@ export function Player({
               keys={piano}
               fingers={fingers}
               active={highlight}
-              names={show ? lang : null}
+              names={show && !performing ? lang : null}
               pick={pick}
-              move={move}
+              move={performing ? undefined : move}
             />
           )
         }
@@ -792,11 +808,23 @@ export function Player({
         bpm={playbackBpm}
         fingers={scoreFingers}
         guide={guide}
+        performing={performing}
         setGuide={setGuide}
         hideWritten={!showOriginal}
         viewport={viewport}
         setZoom={setZoom}
-        {...{ score, zoom, view, lang, playing, selected, signs, currentRests, t, demo }}
+        {...{
+          score,
+          zoom,
+          view,
+          lang,
+          playing,
+          selected,
+          signs,
+          currentRests,
+          t,
+          demo,
+        }}
         chat={showAI && chat}
         onChat={onChat}
         review={review}
@@ -808,8 +836,9 @@ export function Player({
         {midi.acoustic && <MicrophoneButton mic={midi.mic} t={t} />}
         {!playable ? (
           <span className="unavailable">{t.noStaff}</span>
-        ) : training ? (
+        ) : interactive ? (
           <PracticeStatus
+            performing={performing}
             practice={practice}
             t={t}
             lang={lang}
@@ -858,14 +887,13 @@ export function Player({
         ) : (
           <span className="hint">
             <MousePointer2 />
-            {roll
-              ? t.coach.rollHelp
-              : performing
-                ? t.performanceHint
-                : view === 'source'
-                  ? t.sourceHint
-                  : t.instruction}
+            {roll ? t.coach.rollHelp : view === 'source' ? t.sourceHint : t.instruction}
           </span>
+        )}
+        {performing && feedback.report && (
+          <button className="chip" onClick={() => results.current?.showModal()}>
+            {t.recital.title}
+          </button>
         )}
         {!training && (
           <>
@@ -892,15 +920,17 @@ export function Player({
           <button
             className="previous-event"
             title={t.previousEvent}
-            disabled={!prev}
+            disabled={performing || !prev}
             onClick={() => move(prev.at)}
           >
             <StepBack fill="currentColor" />
           </button>
           <button
-            title={playing ? t.pause : training ? t.coach.begin : t.play}
+            title={
+              playing ? t.pause : performing ? t.recital.begin : training ? t.coach.begin : t.play
+            }
             className="play"
-            disabled={!playable || (training && !playing && midi.mic.enabled && !listening)}
+            disabled={!playable || (interactive && !playing && midi.mic.enabled && !listening)}
             onClick={start}
           >
             {playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
@@ -908,7 +938,7 @@ export function Player({
           <button
             className="next-event"
             title={t.nextEvent}
-            disabled={!next}
+            disabled={performing || !next}
             onClick={() => move(next.at)}
           >
             <StepForward fill="currentColor" />
@@ -925,7 +955,7 @@ export function Player({
           <div className="scrubber">
             <span>{clock((beat * 60) / playbackBpm)}</span>
             <div className="track">
-              {range && (
+              {range && !performing && (
                 <b
                   style={{
                     left: (range.start / score.duration) * 100 + '%',
@@ -935,6 +965,7 @@ export function Player({
               )}
               <input
                 aria-label={t.playback}
+                disabled={performing}
                 type="range"
                 min={0}
                 max={score.duration}
@@ -962,6 +993,7 @@ export function Player({
           <i />
           <select
             className="speed"
+            disabled={lockedTempo}
             aria-label={t.speed}
             title={`${t.speed} · ${bpm} × ${formatNumber(speed)} = ${formatNumber(playbackBpm)} BPM`}
             value={speed}
@@ -974,13 +1006,21 @@ export function Player({
             ))}
           </select>
           <div className="tempo">
-            <button title={t.slow} onClick={() => setBpm(Math.max(25, bpm - 5))}>
+            <button
+              disabled={lockedTempo}
+              title={t.slow}
+              onClick={() => setBpm(Math.max(25, bpm - 5))}
+            >
               <Minus />
             </button>
-            <button title={t.reset} onClick={() => setBpm(score.tempo)}>
+            <button disabled={lockedTempo} title={t.reset} onClick={() => setBpm(score.tempo)}>
               {bpm} <small>BPM</small>
             </button>
-            <button title={t.fast} onClick={() => setBpm(Math.min(240, bpm + 5))}>
+            <button
+              disabled={lockedTempo}
+              title={t.fast}
+              onClick={() => setBpm(Math.min(240, bpm + 5))}
+            >
               <Plus />
             </button>
           </div>
@@ -1025,6 +1065,14 @@ export function Player({
         </div>
         {!roll && piano}
       </div>
+      {performing && feedback.report && !paused && (
+        <PerformanceReport
+          dialog={results}
+          report={feedback.report}
+          {...{ t, lang, score, pieceId, exercises, saveExercise }}
+          retry={start}
+        />
+      )}
     </main>
   )
 }

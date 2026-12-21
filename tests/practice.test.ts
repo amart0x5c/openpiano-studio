@@ -1,3 +1,4 @@
+import { assess } from '../src/renderer/src/music/performance'
 import { expect, test } from 'vitest'
 import type { Note } from '../src/renderer/src/music/score'
 import { Attempt, targets, keyOffset } from '../src/renderer/src/music/practice'
@@ -88,4 +89,93 @@ test('a missed attack inside an overlapping timing window does not block the nex
   expect(run.press(62, 0.13, 0.15)).toBe(true)
   expect(run.press(62, 0.25, 0.15)).toBe(true)
   expect(run.result).toEqual({ correct: 3, wrong: 0, missed: 1 })
+})
+
+test('performance counts each chord key once, including ties and shared pitches', () => {
+  const played = [64, 60, 60].map((pitch) => ({ pitch, at: 0, bar: 1 }))
+  const report = assess(groups, played, 60)
+  expect(report).toMatchObject({ correct: 2, missed: 2, extra: 1, mistimed: 0 })
+  expect(report.bars[0].issues.map((i) => i.kind)).toEqual(['missed', 'missed', 'extra'])
+})
+
+test('timing uses milliseconds at the chosen speed and assigns errors to their bars', () => {
+  const sequence = [0, 2, 4, 6].map((at, i) => ({ at, notes: [{ ...note(60, at), bar: i + 1 }] }))
+  const report = assess(
+    sequence,
+    [0.3, 1.6, 4.7, 6.8].map((at, i) => ({ pitch: 60, at, bar: i + 1 })),
+    120,
+  )
+  expect(report).toMatchObject({ correct: 1, mistimed: 2, missed: 1, extra: 1 })
+  expect(report.bars.map((b) => b.bar)).toEqual([2, 3, 4])
+  expect(report.bars[0].issues[0]).toMatchObject({ kind: 'early', ms: 200 })
+  expect(report.bars[1].issues[0]).toMatchObject({ kind: 'late', ms: 350 })
+  expect(report.bars[2].issues.map((i) => i.kind)).toEqual(['missed', 'extra'])
+})
+
+test('a duplicate does not steal an exact repeated pitch, even with delayed input', () => {
+  const repeated = [0, 0.25].map((at) => ({ at, notes: [note(60, at)] }))
+  const report = assess(
+    repeated,
+    [0.25, 0.12, 0].map((at) => ({ pitch: 60, at, bar: 1 })),
+    60,
+  )
+  expect(report).toMatchObject({ correct: 2, mistimed: 0, missed: 0, extra: 1 })
+  expect(assess(repeated, [], 60)).toMatchObject({ correct: 0, missed: 2, extra: 0 })
+})
+
+test('fast repeated keys keep their order across overlapping timing windows', () => {
+  const repeated = [0, 0.2].map((at) => ({ at, notes: [note(60, at)] }))
+  const strikes = [0.11, 0.31].map((at) => ({ pitch: 60, at, bar: 1 }))
+  expect(assess(repeated, strikes, 60)).toMatchObject({
+    correct: 2,
+    mistimed: 0,
+    missed: 0,
+    extra: 0,
+  })
+})
+
+const physical = (pitch: number, held: number, at = 0) => ({ pitch, at, bar: 1, held })
+const part = { start: 0, end: 6 }
+const elapsed = (at: number) => at
+test('hold tolerance tracks duration, speed and very short notes without accepting taps', () => {
+  const quarter = targets([note(60, 0)], part, elapsed)
+  const check = (held: number, bpm: number) => assess(quarter, [physical(60, held)], bpm)
+  expect(check(0.8, 120).correct).toBe(1)
+  expect(check(1.2, 120).correct).toBe(1)
+  expect(check(0.79, 120)).toMatchObject({ correct: 0, durationErrors: 1, measured: 1 })
+  expect(check(1.21, 120).bars[0].issues[0]).toMatchObject({
+    kind: 'long',
+    actual: 605,
+    expected: 500,
+  })
+  expect(check(0.85, 30).durationErrors).toBe(1)
+  expect(check(0.875, 30).correct).toBe(1)
+  const short = targets([{ ...note(60, 0), length: 0.125 }], part, elapsed)
+  expect(assess(short, [physical(60, 0.005)], 120).durationErrors).toBe(1)
+})
+test('a held chord grades each key independently and combines ties and unisons', () => {
+  const plan = targets(notes, part, elapsed)
+  const r = assess(plan, [physical(64, 1), physical(60, 0.1)], 60)
+  expect(r).toMatchObject({ correct: 1, measured: 2, durationErrors: 1, missed: 2 })
+  expect(r.bars[0].issues[0]).toMatchObject({ kind: 'short', actual: 100, expected: 2000 })
+  expect(assess(plan, [physical(60, 2)], 60).durationErrors).toBe(0)
+})
+test('detached notes allow short releases and held notes respect fermata time', () => {
+  const detached = targets([{ ...note(60, 0), marks: ['staccato'] }], part, elapsed)
+  expect(assess(detached, [physical(60, 0.15)], 60).correct).toBe(1)
+  expect(assess(detached, [physical(60, 1)], 60).durationErrors).toBe(1)
+  const fermata = targets([note(60, 0)], part, (at) => (at === 0 ? 0 : at + 0.5))
+  expect(assess(fermata, [physical(60, 1)], 60).durationErrors).toBe(1)
+  expect(assess(fermata, [physical(60, 1.5)], 60).correct).toBe(1)
+})
+test('timing and hold errors are separate and microphone input has no invented release', () => {
+  const plan = targets([note(60, 0)], part, elapsed)
+  const result = assess(plan, [physical(60, 0.05, 0.2)], 60)
+  expect(result).toMatchObject({ total: 1, correct: 0, mistimed: 1, durationErrors: 1 })
+  expect(assess(plan, [{ pitch: 60, bar: 1, at: 0 }], 60)).toMatchObject({
+    correct: 1,
+    measured: 0,
+    acoustic: true,
+    durationErrors: 0,
+  })
 })

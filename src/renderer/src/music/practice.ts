@@ -1,15 +1,26 @@
+import { keyEnd } from './expression'
 import { attacks, type Note, type Span } from './score'
 
-export type Target = { at: number; notes: Note[] }
+export type Target = { at: number; notes: Note[]; holds?: Map<number, number> }
 const epsilon = 1e-6
 
 // A tied continuation and a pitch shared by both staves each need only one attack.
-export function targets(notes: Note[], range: Span) {
+export function targets(notes: Note[], range: Span, elapsed?: (at: number) => number) {
   const groups: Target[] = []
-  for (const { note, at } of attacks(notes, range)) {
-    const last = groups.at(-1)
-    if (!last || Math.abs(last.at - at) > epsilon) groups.push({ at, notes: [note] })
-    else if (!last.notes.some((n) => n.midi === note.midi)) last.notes.push(note)
+  for (const event of attacks(notes, range)) {
+    const { note, at } = event
+    let group = groups.at(-1)
+    if (!group || Math.abs(group.at - at) > epsilon) {
+      group = { at, notes: [] }
+      groups.push(group)
+    }
+    if (!group.notes.some((n) => n.midi === note.midi)) group.notes.push(note)
+    if (elapsed) {
+      // Shared pitches need one key held until the longer voice ends.
+      const holds = (group.holds ??= new Map())
+      const length = elapsed(keyEnd(event)) - elapsed(at)
+      holds.set(note.midi, Math.max(holds.get(note.midi) ?? 0, length))
+    }
   }
   return groups
 }

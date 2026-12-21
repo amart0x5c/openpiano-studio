@@ -55,3 +55,28 @@ test('controller reset, disconnect and malformed events never leave notes soundi
   expect(stop).toHaveBeenCalledTimes(2)
   expect(send(0xff)).toEqual(silent)
 })
+
+test('key releases are independent of pedal sustain, audio monitoring and retriggers', () => {
+  const up = vi.fn()
+  const piano = new MidiPerformance(
+    () => undefined,
+    () => {},
+    () => up,
+  )
+  const send = (...bytes: number[]) => piano.input(new Uint8Array(bytes))
+  send(0xb0, 64, 127)
+  send(0x90, 60, 100)
+  send(0x90, 60, 0)
+  expect(up).toHaveBeenCalledTimes(1)
+  send(0xb0, 64, 0)
+  expect(up).toHaveBeenCalledTimes(1)
+  send(0x90, 60, 100)
+  send(0x90, 60, 100)
+  expect(up).toHaveBeenCalledTimes(2)
+  send(0x80, 60, 0)
+  expect(up).toHaveBeenCalledTimes(3)
+  send(0x91, 60, 100)
+  send(0xb1, 123, 0)
+  piano.reset()
+  expect(up).toHaveBeenCalledTimes(4)
+})

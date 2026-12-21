@@ -1,0 +1,74 @@
+.performance-report {
+  width: 690px;
+}
+.performance-report[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.performance-report h2 {
+  font: 700 25px/1.2 var(--serif);
+}
+.performance-report h3 {
+  margin: 4px 0 0;
+  font-size: 15px;
+}
+.performance-report p {
+  font-size: 13px;
+  color: var(--muted);
+}
+.performance-totals {
+  display: grid;
+  grid-template-columns: 1.15fr repeat(4, 1fr);
+  gap: 8px;
+}
+.performance-totals div {
+  padding: 12px;
+  font-size: 12px;
+  font-weight: 700;
+  background: #f3f4fa;
+  border-radius: 12px;
+}
+.performance-totals div:first-child {
+  background: #e3f7f2;
+  color: #05665c;
+}
+.performance-totals b {
+  display: block;
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.performance-bars {
+  overflow-y: auto;
+  max-height: 40vh;
+  min-height: 65px;
+  border-block: 1px solid var(--line);
+}
+.performance-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 8px 13px 0;
+}
+.performance-bar + .performance-bar {
+  border-top: 1px solid var(--line);
+}
+.performance-bar p {
+  margin-top: 4px;
+  color: #505775;
+}
+.performance-bar button {
+  flex: none;
+  color: var(--purple);
+}
+.performance-bar button:disabled {
+  opacity: 1;
+  color: var(--teal);
+}
+.performance-report footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin: 0;
+}

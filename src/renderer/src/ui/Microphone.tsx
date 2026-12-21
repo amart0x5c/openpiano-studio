@@ -2,9 +2,10 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Mic, MicOff, RefreshCw } from 'lucide-react'
 import { calibrate, defaultProfile, type MicProfile } from '../music/micFilter'
 import { listenToPiano, type InputMeter, type MicError } from '../music/microphone'
-import { languages, type Lang, type Strings } from '../i18n'
+import { pitchLabel, type Lang, type Strings } from '../i18n'
 
-export type Attack = (pitch: number, delayMs?: number) => void
+// Only physical keys return a release callback. Microphone attacks carry their detection delay.
+export type Attack = (pitch: number, micDelayMs?: number) => (() => void) | undefined
 
 function loadProfile(id: string): MicProfile {
   try {
@@ -241,14 +242,6 @@ function Sensitivity({ meter, t }: { meter: InputMeter; t: Strings }) {
       </div>
     </div>
   )
-}
-
-function pitchLabel(pitch: number, lang: Lang) {
-  const naturals = [0, 2, 4, 5, 7, 9, 11]
-  const semitone = pitch % 12
-  const step = naturals.findLastIndex((value) => value <= semitone)
-  const sharp = naturals[step] !== semitone
-  return languages[lang].noteList[step] + (sharp ? '♯' : '') + (Math.floor(pitch / 12) - 1)
 }
 
 export function MicrophoneSettings({ mic, t, lang }: Props & { lang: Lang }) {

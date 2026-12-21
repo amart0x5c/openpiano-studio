@@ -13,6 +13,7 @@
 - **Bring your music.** Open a PDF, arrange several photos as one piece, or load a MusicXML file. Keep the original beside the interactive score to check the result.
 - **See how to play.** Follow highlighted notes and piano keys, switch to falling notes, or watch animated hands. Show printed finger numbers or suggested fingering.
 - **Work on a difficult passage.** Select it, slow it down, loop it with a metronome and practise either hand. Let the app wait for the right notes or play in tempo.
+- **Check your performance.** Play the whole piece with the score or falling notes. Review timing, key holds, missed notes and extra keys at the end, then save a difficult bar as an exercise.
 - **Play with the instrument you have.** Connect a MIDI keyboard, use a microphone with an acoustic piano, or try the on-screen piano and computer keyboard.
 - **Return to your practice.** Star pieces, save exercises and track progress. Choose English or Ukrainian and set note names independently.
 - **Ask about the music.** Click a symbol for a quick explanation. The optional AI assistant can discuss a selection or the full piece and help check an import.

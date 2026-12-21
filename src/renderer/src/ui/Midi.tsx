@@ -21,11 +21,17 @@ function useInput(session: boolean, blocked: boolean) {
   const mic = useMicrophone(acoustic && !blocked, session, attacks)
   const [performance] = useState(
     () =>
-      new MidiPerformance((key, v) => {
-        // Keep every note-on, even if React batches a whole chord into one draw.
-        for (const receive of attacks) receive(key)
-        return localStorage.midiSound === 'true' ? liveNote(key, v) : undefined
-      }, draw),
+      new MidiPerformance(
+        (key, v) => (localStorage.midiSound === 'true' ? liveNote(key, v) : undefined),
+        draw,
+        (key) => {
+          // Bind each release to its own note-on, even across MIDI channels.
+          const releases = Array.from(attacks, (receive) => receive(key))
+          return () => {
+            for (const release of releases) release?.()
+          }
+        },
+      ),
   )
   useEffect(() => {
     let live = true

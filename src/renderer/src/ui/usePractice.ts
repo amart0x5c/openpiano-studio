@@ -1,7 +1,9 @@
+import type { Attack } from './Microphone'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { attacks, type Score, type Note, type Span } from '../music/score'
 import { expression } from '../music/expression'
 import { Attempt, targets, emptyResult, type Target, type Result } from '../music/practice'
+import { assess, onTimeMs, type Played, type Report } from '../music/performance'
 import { liveNote, tickSound } from '../music/sound'
 
 type Options = {
@@ -9,6 +11,7 @@ type Options = {
   notes: Note[]
   range: Span | null
   backing: Note[]
+  performing: boolean
   listening: boolean
   running: boolean
   timed: boolean
@@ -24,6 +27,7 @@ type Options = {
 }
 
 type Feedback = {
+  report?: Report
   result: Result
   round: number
   countdown: number
@@ -46,7 +50,12 @@ function buildRun(opts: Options, range: Span, start: number, round: number, stre
   const part = { start, end: range.end }
   const style = expression(opts.score)
   const clock = style.clock(part)
-  const groups = targets(opts.notes, part).map((g) => ({ ...g, at: clock.elapsed(g.at) }))
+  const groups = targets(opts.notes, part, opts.performing ? clock.elapsed : undefined).map(
+    (g) => ({
+      ...g,
+      at: clock.elapsed(g.at),
+    }),
+  )
   const backing = attacks(opts.backing, part).map((a) => ({
     pitch: a.note.midi,
     at: clock.elapsed(a.at),
@@ -54,6 +63,7 @@ function buildRun(opts: Options, range: Span, start: number, round: number, stre
   }))
   const beats = opts.timed && opts.countIn && round === 1 ? 4 : 0
   return {
+    played: [] as Played[],
     attempt: new Attempt(groups, opts.timed),
     clock,
     backing,
@@ -77,9 +87,10 @@ export function usePractice(opts: Options) {
   const latest = useRef(opts)
   latest.current = opts
   const run = useRef<ReturnType<typeof buildRun> | null>(null)
-  const input = useRef<((key: number, delayMs?: number) => void) | null>(null)
+  const input = useRef<Attack | null>(null)
+  const lastTick = useRef<number | undefined>(undefined)
   const [feedback, setFeedback] = useState(initial)
-  const { score, notes, range, backing, running, timed } = opts
+  const { score, notes, range, backing, running, timed, performing } = opts
   const plan = useMemo(() => (range ? targets(notes, range) : []), [notes, range])
   function reset() {
     run.current = null
@@ -99,12 +110,16 @@ export function usePractice(opts: Options) {
       voices.clear()
     }
     let frame = 0,
-      previous = performance.now(),
       finished = false
+    lastTick.current = performance.now()
     function publish(done = false) {
       const { attempt, countdown, round, wrong, missUntil } = current
       setFeedback({
         done,
+        report:
+          done && performing
+            ? assess(attempt.groups, current.played, latest.current.bpm)
+            : undefined,
         round,
         countdown,
         result: { ...attempt.result },
@@ -114,35 +129,54 @@ export function usePractice(opts: Options) {
         missed: missUntil > 0,
       })
     }
-    function update(now: number, pitch?: number, delayMs = 0) {
+    function update(now: number, pitch?: number, micDelayMs?: number) {
       if (finished || run.current !== current) return
       const config = latest.current
       const rate = config.bpm / 60000
-      const delta = (now - previous) * rate
-      previous = now
-      const tolerance = 150 * rate
+      const delta = (now - (lastTick.current ?? now)) * rate
+      lastTick.current = now
+      const tolerance = onTimeMs * rate
       const attempt = current.attempt
       const before = attempt.result.missed
       // Keep the visual clock live. Allow frames in flight to arrive before
       // marking a miss, then judge the detected onset with normal tolerance.
       const grace = config.listening && timed ? 120 : 0
-      current.elapsed = attempt.move(current.elapsed + delta, tolerance + grace * rate)
-      const onset = current.elapsed - Math.min(delayMs, grace) * rate
+      current.elapsed = performing
+        ? current.elapsed + delta
+        : attempt.move(current.elapsed + delta, tolerance + grace * rate)
+      const onset = current.elapsed - Math.min(micDelayMs ?? 0, grace) * rate
       const count = Math.max(0, Math.ceil(-current.elapsed))
       if (count !== current.countdown) {
         current.countdown = count
         if (count) tickSound(count === 4)
         publish()
       }
+      if (performing && pitch !== undefined && onset >= -tolerance && onset <= current.end) {
+        const written = current.clock.written(onset)
+        const bar =
+          score.bars.find((b) => b.start + b.length > written)?.number ?? score.bars.length
+        const strike: Played = { pitch, at: onset, bar }
+        current.played.push(strike)
+        if (micDelayMs !== undefined) return
+        // Clip held notes at the end. An interrupted clock contributes no pause time.
+        const take = current
+        strike.held = take.end - onset
+        return () => {
+          if (run.current !== take) return
+          const partial =
+            lastTick.current === undefined ? 0 : (performance.now() - lastTick.current) * rate
+          strike.held = Math.max(0, Math.min(take.end, take.elapsed + partial) - onset)
+        }
+      }
       if (count) {
         // A slightly early first key is valid even in the final count-in click.
-        if (pitch !== undefined && onset >= -tolerance && attempt.next?.at === 0) {
+        if (!performing && pitch !== undefined && onset >= -tolerance && attempt.next?.at === 0) {
           attempt.press(pitch, onset, tolerance)
           publish()
         }
         return
       }
-      if (pitch !== undefined) {
+      if (!performing && pitch !== undefined) {
         const at = attempt.next?.at
         if (attempt.press(pitch, onset, tolerance)) {
           // A learner can move faster than the guide in wait mode.
@@ -183,7 +217,11 @@ export function usePractice(opts: Options) {
           tickSound(score.bars.some((b) => Math.abs(b.start - current.pulse) < 1e-6))
         current.pulse = Math.floor(position + 1e-7) + 1
       }
-      if (elapsed < current.end || (attempt.next && timed)) {
+      if (
+        performing
+          ? elapsed < current.end + grace * rate
+          : elapsed < current.end || (attempt.next && timed)
+      ) {
         config.seek(position)
         return
       }
@@ -214,10 +252,11 @@ export function usePractice(opts: Options) {
     tick()
     return () => {
       input.current = null
+      lastTick.current = undefined
       cancelAnimationFrame(frame)
       silence()
     }
-  }, [running, plan, score, range, timed, backing])
+  }, [running, plan, score, range, timed, backing, performing])
   const upcoming =
     feedback.target ??
     (feedback === initial && !running && plan.length
@@ -226,6 +265,7 @@ export function usePractice(opts: Options) {
   return {
     feedback,
     upcoming,
+    inProgress: !!run.current,
     reset,
     press: (pitch: number, delay?: number) => input.current?.(pitch, delay),
   }
