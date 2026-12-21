@@ -3,6 +3,7 @@
 - Choose **Perform** to play the whole piece without stopping for mistakes. Follow the score or falling notes and start after four clicks.
 - Review missed, extra, early and late notes by bar after the final note. Save a difficult bar as an exercise or try the piece again.
 - Compare actual and expected key holds for MIDI, on-screen and computer keyboards. Microphone input is assessed for pitch and timing only.
+- Starting with this version, future update notices appear above **Settings** in the sidebar. Select the notice to review the release or dismiss it for that version.
 
 **Updating from 1.1.x?** Open **Settings → About**, check for updates and choose **Download**. When ready, select **Restart and update**.
 

@@ -46,7 +46,9 @@ Keep the version in both package files and [release notes](../RELEASE.md) consis
 
 ## In-app updates from 1.1.0
 
-Use **Settings → About** to check manually or disable startup checks. The app checks the latest stable GitHub release in the background. Only release metadata and the file index are retrieved during a check. No music, library paths or model information is sent. Connection failures appear here and do not interrupt practice. Closing the banner hides it for that version across restarts and manual checks. The update remains available in About. A newer release can show a new banner.
+Use **Settings → About** to check manually or disable startup checks. The app checks the latest stable GitHub release in the background. Only release metadata and the file index are retrieved during a check. No music, library paths or model information is sent. Connection failures appear here and do not interrupt practice.
+
+From 1.2.0, an update notice appears above **Settings** in the sidebar. Select it to review the release in **About**. In the collapsed sidebar, hover over the arrow or focus it with the keyboard to reveal the close button. Dismissing the notice hides it for that version across restarts and manual checks. The update remains available in **About**. A newer release can show a new notice.
 
 Review the notes and download size, choose **Download**, then **Restart and update** when ready. The app compares installed files with the latest release directly, including after several skipped releases. Unchanged files and downloaded models stay in place. Retry reuses verified parts in `Updates/`. Update preferences and the last dismissed version are in `Runtime/updates.json`.
 
@@ -54,4 +56,4 @@ The release build runs `scripts/update-index.py` as part of packaging. Publish *
 
 A helper runs in Electron’s Node mode after the app exits. It backs up changed files under `Updates/previous/`, journals replacements and waits for the new interface to start. If startup fails, it restores the previous version. Preserve the Updates folder during recovery.
 
-The original workspace has schema 1. No migration or workspace backup runs for 1.1.0 or 1.1.1. Add ordered migrations in `src/main/update/workspace.ts` only for actual data changes. Before opening the workspace, migrations lock it, work on a verified copy of Library and Progress and retain the originals in `Backups/` inside that workspace. Newer schemas are rejected.
+The original workspace has schema 1. The workspace format is unchanged through 1.2.0. These updates skip workspace migration and backup. Add ordered migrations in `src/main/update/workspace.ts` only for actual data changes. Before opening the workspace, migrations lock it, work on a verified copy of Library and Progress and retain the originals in `Backups/` inside that workspace. Newer schemas are rejected.

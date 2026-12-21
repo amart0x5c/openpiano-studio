@@ -1,5 +1,6 @@
 export default {
   update: {
+    notice: 'Update',
     idle: 'Check for a new version.',
     checking: 'Checking for updates…',
     current: 'You’re up to date.',

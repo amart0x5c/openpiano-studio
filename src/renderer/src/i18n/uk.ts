@@ -1,6 +1,7 @@
 import type en from './en'
 const uk: typeof en = {
   update: {
+    notice: 'Оновлення',
     idle: 'Перевір, чи є нова версія.',
     checking: 'Перевіряю наявність оновлень…',
     current: 'Встановлено актуальну версію.',

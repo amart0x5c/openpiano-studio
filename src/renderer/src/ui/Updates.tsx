@@ -22,14 +22,23 @@ export function useUpdates() {
 }
 export type UpdateControl = ReturnType<typeof useUpdates>
 type Props = { t: Strings['update']; updates: UpdateControl }
-export function UpdateBanner({ t, updates: { state, act }, show }: Props & { show: () => void }) {
+export function UpdateNotice({ t, updates: { state, act }, show }: Props & { show: () => void }) {
   if (!canNotify(state)) return null
+  const status = state.phase === 'ready' ? t.ready : t.available
+  const label = [status, state.version].join(' ') + ' · ' + t.details
   return (
-    <div className="update-banner" role="status">
-      <ArrowUpCircle />
-      {t.available} {state.version}
-      <button onClick={show}>{t.details}</button>
-      <button title={t.later} aria-label={t.later} onClick={() => act('dismiss')}>
+    <div className="update-notice" role="status">
+      <button className="update-details" title={label} aria-label={label} onClick={show}>
+        <ArrowUpCircle />
+        <span>{t.notice}</span>
+        <span className="update-version">{state.version}</span>
+      </button>
+      <button
+        className="update-dismiss"
+        title={t.later}
+        aria-label={t.later}
+        onClick={() => act('dismiss')}
+      >
         <X />
       </button>
     </div>

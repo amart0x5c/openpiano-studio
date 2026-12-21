@@ -1,9 +1,16 @@
-import { UpdateBanner, useUpdates } from './ui/Updates'
+import { UpdateNotice, useUpdates } from './ui/Updates'
 import { MidiInput } from './ui/Midi'
 import { ProviderSettings, WelcomeAI } from './ui/Providers'
 import type { Role } from '../../shared/providers'
 import { ModelManager, ModelActivity } from './ui/Models'
-import { Activity as PageActivity, useEffect, useLayoutEffect, useState, useRef } from 'react'
+import {
+  Activity as PageActivity,
+  Fragment,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  useRef,
+} from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   BookOpen,
@@ -305,17 +312,28 @@ function App({
             <nav aria-label={t.side}>
               <Mark />
               {destinations.map(([id, Icon]) => (
-                <button
-                  key={id}
-                  data-nav={id}
-                  aria-pressed={section === id}
-                  aria-label={t[id]}
-                  title={t[id]}
-                  onClick={() => go(id)}
-                >
-                  <Icon />
-                  <span>{t[id]}</span>
-                </button>
+                <Fragment key={id}>
+                  {id === 'settings' && !modal && !modelsBack && !about && (
+                    <UpdateNotice
+                      t={t.update}
+                      updates={updates}
+                      show={() => {
+                        go('settings')
+                        setAbout(true)
+                      }}
+                    />
+                  )}
+                  <button
+                    data-nav={id}
+                    aria-pressed={section === id}
+                    aria-label={t[id]}
+                    title={t[id]}
+                    onClick={() => go(id)}
+                  >
+                    <Icon />
+                    <span>{t[id]}</span>
+                  </button>
+                </Fragment>
               ))}
               <button
                 className="collapse"
@@ -354,16 +372,6 @@ function App({
                 )}
                 {importButton}
               </header>
-            )}
-            {!focus && !modal && !modelsBack && !(section === 'settings' && about) && (
-              <UpdateBanner
-                t={t.update}
-                updates={updates}
-                show={() => {
-                  go('settings')
-                  setAbout(true)
-                }}
-              />
             )}
             {error && !modal && (
               <div className="warn" role="alert">

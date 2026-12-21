@@ -61,6 +61,48 @@ try {
   )
   await capture('practice')
   const nav = (id) => click('[data-nav=' + id + ']')
+  // Exercise the renderer without downloading a release. The updater tests
+  // cover persistence and the next version independently.
+  const offer = (phase) =>
+    app.evaluate(({ BrowserWindow }, phase) => {
+      BrowserWindow.getAllWindows()[0].webContents.send('update:status', {
+        phase,
+        version: '1.2.0',
+        automatic: true,
+        bytes: 1024,
+      })
+    }, phase)
+  const settingsButton = find('nav [data-nav=settings]')
+  const notice = find('nav .update-notice')
+  const details = notice.locator('.update-details')
+  const dismiss = notice.locator('.update-dismiss')
+  const position = await settingsButton.boundingBox()
+  const scoreArea = await find('.paper-scroll').boundingBox()
+  await offer('available')
+  await notice.waitFor()
+  assert.ok(await find('.update-notice + [data-nav=settings]').isVisible())
+  assert.deepEqual(await settingsButton.boundingBox(), position)
+  assert.deepEqual(await find('.paper-scroll').boundingBox(), scoreArea)
+  assert.match(await details.innerText(), /Оновлення/)
+  assert.equal(await notice.locator('.update-version').innerText(), '1.2.0')
+  await capture('sidebar-update')
+  await details.click()
+  await find('.app-updates .primary').waitFor()
+  assert.equal(await notice.count(), 0)
+  assert.match(await find('.app-updates strong').innerText(), /1\.2\.0/)
+  await nav('session')
+  await click('nav .collapse')
+  await capture('sidebar-update-compact')
+  assert.ok(await notice.locator('.update-version').isHidden())
+  await details.focus()
+  await w.keyboard.press('Tab')
+  assert.ok(await dismiss.evaluate((el) => el === document.activeElement))
+  assert.equal(await dismiss.evaluate((el) => getComputedStyle(el).opacity), '1')
+  await dismiss.click()
+  await notice.waitFor({ state: 'hidden' })
+  await click('nav .collapse')
+  assert.deepEqual(await settingsButton.boundingBox(), position)
+  console.log('Sidebar update, stable score area, About and dismissal passed')
   // Each zoom step should leave the same point in the music under the mouse.
   async function checkPaper(panel) {
     const bounds = await panel.boundingBox()
@@ -287,6 +329,11 @@ try {
   await capture('about-en')
   await nav('session')
   assert.equal(await find('[data-mode=perform]').getAttribute('title'), 'Perform')
+  await offer('ready')
+  await details.waitFor()
+  assert.match(await details.getAttribute('aria-label'), /Ready to install/)
+  await dismiss.click()
+  await notice.waitFor({ state: 'hidden' })
   assert.equal(await find('[data-nav=exercises]').getAttribute('title'), 'Exercises')
   await nav('settings')
   await find('section .setting select').first().selectOption('uk')
