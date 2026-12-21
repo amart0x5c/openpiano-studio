@@ -1,0 +1,31 @@
+name: Report a bug
+description: Tell us what went wrong in OpenPiano Studio.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This report will be public.** Remove API keys, personal details and private file paths from text and screenshots. Only share music you have permission to publish.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: Tell us what you expected and what happened instead. Include any error message.
+      placeholder: I selected bars 3–4 to practise in a loop. Playback continued into bar 5.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      description: List the steps you took. If possible, try them with the built-in piece First Light.
+      placeholder: |
+        1. Open First Light in Study.
+        2. Select bars 3–4 and turn on looping.
+        3. Press Play.
+  - type: input
+    id: setup
+    attributes:
+      label: App version and setup
+      description: Find the version in Settings → About. Mention your device or file type if relevant.
+      placeholder: OpenPiano Studio 1.0.0, Windows 11, MIDI keyboard

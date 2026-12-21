@@ -1,0 +1,22 @@
+name: Suggest a feature
+description: Share an idea for learning or practising piano with OpenPiano Studio.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This suggestion will be public.** Leave out personal details and API keys. Only share music you have permission to publish.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What would you like to do?
+      description: Describe a situation where this would help you.
+      placeholder: I want to remember my teacher’s advice when I get to a tricky chord.
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: How could it work?
+      description: If you have an idea, walk us through it.
+      placeholder: I could attach a short reminder to a chord and see it when I practise that bar.
