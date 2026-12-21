@@ -59,6 +59,15 @@ try {
       .evaluate((el) => getComputedStyle(el).stroke),
     'none',
   )
+  const modes = await find('header .modes').boundingBox()
+  const views = await find('.tools .segmented').boundingBox()
+  const controls = await find('.tools .controls').boundingBox()
+  const titleBox = await find('.piece-title').boundingBox()
+  const center = (box) => box.x + box.width / 2
+  assert.ok(titleBox.x + titleBox.width <= views.x && views.x + views.width <= controls.x)
+  if (center(modes) + views.width / 2 + 12 <= controls.x) {
+    assert.ok(Math.abs(center(modes) - center(views)) < 1)
+  }
   await capture('practice')
   const nav = (id) => click('[data-nav=' + id + ']')
   // Exercise the renderer without downloading a release. The updater tests

@@ -1,16 +1,3 @@
-.tools .segmented {
-  position: static;
-  transform: none;
-  flex: none;
-}
-.tools .piece-title {
-  min-width: 0;
-  flex: 1;
-  max-width: 28%;
-}
-.tools .controls {
-  flex: none;
-}
 @media (max-width: 1490px) {
   .tools .controls .name-toggle span {
     display: none;
@@ -39,10 +26,6 @@
   }
   .tools .controls i {
     display: none;
-  }
-  .tools .piece-title span {
-    white-space: nowrap;
-    overflow: hidden;
   }
 }
 .piano-roll {

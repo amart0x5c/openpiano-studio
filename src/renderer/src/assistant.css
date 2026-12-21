@@ -368,9 +368,6 @@
   .controls i {
     margin: 0 4px;
   }
-  .piece-title {
-    max-width: 26%;
-  }
 }
 @media (max-width: 1070px) {
   .tools .segmented button svg {
@@ -393,12 +390,6 @@
   }
   .controls i {
     display: none;
-  }
-  .piece-title {
-    max-width: 20%;
-  }
-  .tools .segmented {
-    left: 44%;
   }
   .controls button {
     padding: 0 3px;

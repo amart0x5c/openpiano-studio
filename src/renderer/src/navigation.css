@@ -500,9 +500,6 @@ header .primary {
   header .primary {
     padding: 0 10px;
   }
-  .tools .piece-title {
-    max-width: 26%;
-  }
   .controls button {
     min-width: 25px;
     padding: 0 3px;

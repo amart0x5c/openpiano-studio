@@ -23,14 +23,16 @@
 }
 .tools {
   position: relative;
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  /* Center the views under the mode switch until the controls need more room. */
+  grid-template-columns: minmax(0, 1fr) max-content minmax(max-content, 1fr);
+  align-items: center;
   flex: none;
   min-height: 92px;
   gap: 12px;
 }
 .piece-title {
-  max-width: 29%;
+  min-width: 0;
 }
 .piece-title h1 {
   overflow: hidden;
@@ -38,6 +40,8 @@
   white-space: nowrap;
 }
 .piece-title span {
+  white-space: nowrap;
+  overflow: hidden;
   font-size: 12px;
   color: var(--muted);
   display: flex;
@@ -68,9 +72,6 @@
   padding: 4px;
   border-radius: 12px;
   gap: 3px;
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
 }
 .segmented button {
   font-size: 13px;
@@ -91,6 +92,7 @@
   height: 16px;
 }
 .controls {
+  justify-self: end;
   gap: 1px;
 }
 .controls i,
@@ -295,9 +297,6 @@
   }
   .segmented button {
     padding: 0 10px;
-  }
-  .piece-title {
-    max-width: 27%;
   }
 }
 @media (max-width: 1000px) {
